@@ -1,0 +1,275 @@
+// CloudOptima FinOps - Multi-Tenant Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// CORE MODELS
+// ============================================================================
+
+model Tenant {
+  id     String  @id @default(uuid())
+  name   String
+  slug   String  @unique
+  domain String?
+  status String  @default("active") // active, suspended, deleted
+  plan   String  @default("free") // free, starter, professional, enterprise
+
+  // Settings
+  settings Json @default("{}")
+  features Json @default("{}")
+
+  // Relationships
+  users            User[]
+  cloudCredentials CloudCredential[]
+  costData         CostData[]
+  cloudResources   CloudResource[]
+  recommendations  Recommendation[]
+  mcpJobs          McpCollectionJob[]
+
+  // Timestamps
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@index([slug])
+  @@index([status])
+  @@map("tenants")
+}
+
+model User {
+  id       String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  email        String  @unique
+  passwordHash String? @map("password_hash")
+  name         String?
+  role         String  @default("viewer") // admin, cfo, devops, cto, viewer
+
+  // Profile
+  avatarUrl   String? @map("avatar_url")
+  preferences Json    @default("{}") @db.JsonB
+
+  // Authentication
+  emailVerified Boolean   @default(false) @map("email_verified")
+  lastLogin     DateTime? @map("last_login")
+
+  // Timestamps
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@index([tenantId])
+  @@index([email])
+  @@index([role])
+  @@map("users")
+}
+
+model CloudCredential {
+  id       String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  provider String // aws, azure, gcp
+  name     String
+
+  // Encrypted credentials (JSON)
+  credentials Json @db.JsonB
+
+  // Configuration
+  regions  String[] @default([])
+  services String[] @default([])
+
+  // Status
+  status        String    @default("active") // active, invalid, expired
+  lastValidated DateTime? @map("last_validated")
+
+  // Relationships
+  costData       CostData[]
+  cloudResources CloudResource[]
+  mcpJobs        McpCollectionJob[]
+
+  // Timestamps
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@index([tenantId])
+  @@index([provider])
+  @@index([status])
+  @@map("cloud_credentials")
+}
+
+// ============================================================================
+// COST & BILLING MODELS
+// ============================================================================
+
+model CostData {
+  id           String          @id @default(uuid())
+  tenantId     String          @map("tenant_id")
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  credentialId String          @map("credential_id")
+  credential   CloudCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+
+  provider    String
+  date        DateTime @db.Date
+  granularity String   @default("DAILY") // HOURLY, DAILY, MONTHLY
+
+  // Cost breakdown
+  service   String?
+  region    String?
+  totalCost Decimal  @map("total_cost") @db.Decimal(15, 2)
+  currency  String   @default("USD")
+
+  // Tags
+  tags    Json? @db.JsonB
+  rawData Json? @map("raw_data") @db.JsonB
+
+  // Timestamps
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, credentialId, date, service, region])
+  @@index([tenantId])
+  @@index([date])
+  @@index([provider])
+  @@index([service])
+  @@map("cost_data")
+}
+
+// ============================================================================
+// RESOURCE MODELS
+// ============================================================================
+
+model CloudResource {
+  id           String          @id @default(uuid())
+  tenantId     String          @map("tenant_id")
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  credentialId String          @map("credential_id")
+  credential   CloudCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+
+  provider     String
+  resourceType String @map("resource_type") // ec2_instance, ebs_volume, s3_bucket, etc.
+  resourceId   String @map("resource_id")
+
+  // Resource details
+  name   String?
+  region String?
+  state  String?
+
+  // Metrics
+  monthlyCost       Decimal? @map("monthly_cost") @db.Decimal(10, 2)
+  optimizationScore Int?     @map("optimization_score")
+
+  // Metadata
+  tags     Json @default("{}") @db.JsonB
+  metadata Json @default("{}") @db.JsonB
+  metrics  Json @default("{}") @db.JsonB
+
+  // Relationships
+  recommendations Recommendation[]
+
+  // Timestamps
+  discoveredAt DateTime  @default(now()) @map("discovered_at")
+  lastSeen     DateTime  @default(now()) @map("last_seen")
+  deletedAt    DateTime? @map("deleted_at")
+
+  @@unique([tenantId, provider, resourceId])
+  @@index([tenantId])
+  @@index([resourceType])
+  @@index([provider])
+  @@map("cloud_resources")
+}
+
+// ============================================================================
+// OPTIMIZATION MODELS
+// ============================================================================
+
+model Recommendation {
+  id         String         @id @default(uuid())
+  tenantId   String         @map("tenant_id")
+  tenant     Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  resourceId String?        @map("resource_id")
+  resource   CloudResource? @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+
+  type     String // rightsizing, unused, storage-optimization, etc.
+  provider String
+  service  String?
+
+  // Recommendation details
+  title       String
+  description String? @db.Text
+  reason      String? @db.Text
+
+  // Financial impact
+  currentCost       Decimal? @map("current_cost") @db.Decimal(10, 2)
+  projectedCost     Decimal? @map("projected_cost") @db.Decimal(10, 2)
+  savings           Decimal? @map("savings") @db.Decimal(10, 2)
+  savingsPercentage Decimal? @map("savings_percentage") @db.Decimal(5, 2)
+
+  // Priority
+  impact     String? // high, medium, low
+  effort     String? // high, medium, low
+  confidence Int? // 0-100
+
+  // Status
+  status String @default("open") // open, accepted, rejected, implemented
+
+  // Action steps
+  actionSteps Json? @map("action_steps") @db.JsonB
+
+  // Timestamps
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  resolvedAt DateTime? @map("resolved_at")
+
+  @@index([tenantId])
+  @@index([status])
+  @@index([type])
+  @@index([createdAt])
+  @@map("recommendations")
+}
+
+// ============================================================================
+// MCP COLLECTION JOBS
+// ============================================================================
+
+model McpCollectionJob {
+  id           String          @id @default(uuid())
+  tenantId     String          @map("tenant_id")
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  credentialId String          @map("credential_id")
+  credential   CloudCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+
+  provider String
+  jobType  String @map("job_type") // cost_collection, resource_discovery, recommendations
+
+  // Status
+  status       String @default("pending") // pending, running, completed, failed
+  progress     Int    @default(0) // 0-100
+  resourcesFound Int @default(0) @map("resources_found")
+  errorsCount Int @default(0) @map("errors_count")
+  errorMessage String? @map("error_message") @db.Text
+
+  // Timing
+  startedAt       DateTime? @map("started_at")
+  completedAt     DateTime? @map("completed_at")
+  durationSeconds Int?      @map("duration_seconds")
+
+  // Metadata
+  metadata Json @default("{}") @db.JsonB
+
+  // Timestamps
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("mcp_collection_jobs")
+}

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "aws-finops": {
+      "command": "node",
+      "args": ["D:/Saas-Claude-API/mcp-servers/aws-finops/dist/index.js"],
+      "env": {
+        "AWS_PROFILE": "default",
+        "AWS_REGION": "us-east-1"
+      }
+    }
+  }
+}

@@ -1,12 +1,14 @@
 "use client"
 
-import React, { useState, useMemo } from "react"
+import React, { useState, useMemo, useEffect } from "react"
+import { useRouter } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { UserHeader } from "@/components/UserHeader"
 import {
   Select,
   SelectContent,
@@ -78,6 +80,7 @@ const awsRegions = [
 const awsServices = [
   { name: "EC2", count: 145, cost: 18240, utilization: 65, color: "#FF9900", icon: Server },
   { name: "EBS", count: 289, cost: 8920, utilization: 78, color: "#FF6B6B", icon: HardDrive },
+  { name: "EBS Snapshots", count: 156, cost: 1240, utilization: 90, color: "#E17055", icon: Database },
   { name: "S3", count: 67, cost: 6540, utilization: 85, color: "#4ECDC4", icon: Database },
   { name: "RDS", count: 23, cost: 7850, utilization: 72, color: "#45B7D1", icon: Database },
   { name: "Lambda", count: 156, cost: 2340, utilization: 45, color: "#96CEB4", icon: Zap },
@@ -455,30 +458,323 @@ const RecommendationCard = ({ recommendation }: { recommendation: typeof awsReco
 }
 
 export default function AWSCloudPage() {
+  const router = useRouter()
   const [selectedRegion, setSelectedRegion] = useState("all")
   const [selectedTimezone, setSelectedTimezone] = useState("all")
   const [selectedService, setSelectedService] = useState("all")
 
-  // Filter data based on selections
-  const filteredRegions = useMemo(() => {
-    let regions = awsRegions
+  // Reset region filter on mount
+  useEffect(() => {
+    setSelectedRegion("all")
+    setSelectedTimezone("all")
+    setSelectedService("all")
+  }, [])
+
+  // Data state
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [resourcesData, setResourcesData] = useState<any>(null)
+  const [costsData, setCostsData] = useState<any>(null)
+  const [recommendationsData, setRecommendationsData] = useState<any>(null)
+  const [allRegionsData, setAllRegionsData] = useState<any>(null)
+
+  // Authentication check
+  useEffect(() => {
+    const checkAuth = async () => {
+      try {
+        const response = await fetch('/api/auth/me')
+        if (!response.ok) {
+          router.push('/login')
+        }
+      } catch (error) {
+        console.error('Auth check failed:', error)
+        router.push('/login')
+      }
+    }
+    checkAuth()
+  }, [])
+
+  // Fetch all regions once on mount (for region dropdown)
+  useEffect(() => {
+    const fetchAllRegions = async () => {
+      try {
+        const response = await fetch('/api/aws/resources?provider=aws')
+        if (response.ok) {
+          const data = await response.json()
+          setAllRegionsData(data)
+        }
+      } catch (error) {
+        console.error('Failed to fetch all regions:', error)
+      }
+    }
+    fetchAllRegions()
+  }, [])
+
+  // Fetch real data from APIs with filters
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true)
+        setError(null)
+
+        // Build query parameters for filtering
+        const params = new URLSearchParams({ provider: 'aws' })
+        if (selectedRegion && selectedRegion !== 'all') {
+          params.append('region', selectedRegion)
+        }
+        if (selectedService && selectedService !== 'all') {
+          // Convert display name to resource type for API
+          params.append('resourceType', mapServiceNameToResourceType(selectedService))
+        }
+
+        const [resourcesRes, costsRes, recommendationsRes] = await Promise.all([
+          fetch(`/api/aws/resources?${params.toString()}`),
+          fetch('/api/aws/costs'),
+          fetch('/api/aws/recommendations')
+        ])
+
+        if (!resourcesRes.ok || !costsRes.ok || !recommendationsRes.ok) {
+          throw new Error('Failed to fetch data')
+        }
+
+        const [resources, costs, recommendations] = await Promise.all([
+          resourcesRes.json(),
+          costsRes.json(),
+          recommendationsRes.json()
+        ])
+
+        setResourcesData(resources)
+        setCostsData(costs)
+        setRecommendationsData(recommendations)
+      } catch (err: any) {
+        console.error('Error fetching AWS data:', err)
+        setError(err.message || 'Failed to load data')
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    fetchData()
+  }, [selectedRegion, selectedService])
+
+  // Calculate real data from API responses
+  const totalCost = useMemo(() => {
+    if (!costsData) return 0
+    return costsData.totalCost || 0
+  }, [costsData])
+
+  const totalResources = useMemo(() => {
+    if (!resourcesData) return 0
+    return resourcesData.summary?.totalResources || 0
+  }, [resourcesData])
+
+  const totalSavings = useMemo(() => {
+    if (!recommendationsData) return 0
+    return recommendationsData.summary?.totalPotentialSavings || 0
+  }, [recommendationsData])
+
+  // Get all available regions from unfiltered data (for dropdown)
+  const allAvailableRegions = useMemo(() => {
+    if (!allRegionsData?.summary?.byRegion) return []
+
+    return Object.entries(allRegionsData.summary.byRegion).map(([regionId, data]: [string, any]) => ({
+      id: regionId,
+      name: regionId.replace(/-/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase()),
+      timezone: awsRegions.find(r => r.id === regionId)?.timezone || 'UTC',
+      resources: data.count,
+      cost: data.cost
+    }))
+  }, [allRegionsData])
+
+  // Get regions from filtered data (for display in Regional Overview card)
+  const awsRegionsFromData = useMemo(() => {
+    if (!resourcesData?.summary?.byRegion) return []
+
+    return Object.entries(resourcesData.summary.byRegion).map(([regionId, data]: [string, any]) => ({
+      id: regionId,
+      name: regionId.replace(/-/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase()),
+      timezone: awsRegions.find(r => r.id === regionId)?.timezone || 'UTC',
+      resources: data.count,
+      cost: data.cost
+    }))
+  }, [resourcesData])
+
+  // Map resource types to display names
+  const mapResourceTypeToServiceName = (resourceType: string): string => {
+    const mapping: Record<string, string> = {
+      'ec2_instance': 'EC2',
+      'ebs_volume': 'EBS',
+      'ebs_snapshot': 'EBS Snapshots',
+      's3_bucket': 'S3',
+      'rds_instance': 'RDS',
+      'lambda_function': 'Lambda',
+      'vpc': 'VPC',
+      'security_group': 'Security Groups',
+      'elastic_ip': 'Elastic IPs',
+      'elb': 'ELB',
+      'cloudfront_distribution': 'CloudFront',
+    }
+    return mapping[resourceType] || resourceType.toUpperCase()
+  }
+
+  // Reverse mapping: display names to resource types
+  const mapServiceNameToResourceType = (serviceName: string): string => {
+    const reverseMapping: Record<string, string> = {
+      'EC2': 'ec2_instance',
+      'EBS': 'ebs_volume',
+      'EBS Snapshots': 'ebs_snapshot',
+      'S3': 's3_bucket',
+      'RDS': 'rds_instance',
+      'Lambda': 'lambda_function',
+      'VPC': 'vpc',
+      'Security Groups': 'security_group',
+      'Elastic IPs': 'elastic_ip',
+      'ELB': 'elb',
+      'CloudFront': 'cloudfront_distribution',
+    }
+    return reverseMapping[serviceName] || serviceName.toLowerCase()
+  }
+
+  // Get services from real data
+  const awsServicesFromData = useMemo(() => {
+    if (!resourcesData?.summary?.byType) return []
+
+    return Object.entries(resourcesData.summary.byType).map(([type, data]: [string, any]) => {
+      const serviceName = mapResourceTypeToServiceName(type)
+      const mockService = awsServices.find(s => s.name === serviceName) || awsServices[0]
+      return {
+        name: serviceName,
+        count: data.count,
+        cost: data.cost,
+        utilization: mockService.utilization, // Keep mock utilization for now
+        color: mockService.color,
+        icon: mockService.icon
+      }
+    })
+  }, [resourcesData])
+
+  // Get recommendations from real data
+  const awsRecommendationsFromData = useMemo(() => {
+    if (!recommendationsData?.recommendations) return []
+
+    return recommendationsData.recommendations.map((rec: any) => ({
+      id: rec.id,
+      title: rec.title,
+      service: rec.service,
+      region: rec.resource?.region || 'N/A',
+      description: rec.description,
+      impact: rec.impact,
+      effort: rec.effort,
+      currentCost: rec.currentCost,
+      projectedCost: rec.projectedCost,
+      savings: rec.savings,
+      confidence: rec.confidence,
+      resources: rec.resource ? [rec.resource.id] : [],
+      timeline: rec.status === 'pending' ? 'Immediate' : 'Scheduled'
+    }))
+  }, [recommendationsData])
+
+  // Use all available regions for dropdown (not filtered by selected region)
+  const regionsForDropdown = useMemo(() => {
+    let regions = allAvailableRegions.length > 0 ? allAvailableRegions : awsRegions
     if (selectedTimezone !== "all") {
       regions = regions.filter(r => r.timezone === selectedTimezone)
     }
     return regions
-  }, [selectedTimezone])
+  }, [allAvailableRegions, selectedTimezone])
+
+  // Filtered regions for display (based on currently selected filters)
+  const filteredRegions = useMemo(() => {
+    return awsRegionsFromData
+  }, [awsRegionsFromData])
 
   const filteredServices = useMemo(() => {
-    return awsServices
-  }, [selectedRegion, selectedService])
+    return awsServicesFromData
+  }, [awsServicesFromData])
 
-  const totalCost = filteredRegions.reduce((sum, region) => sum + region.cost, 0)
-  const totalResources = filteredRegions.reduce((sum, region) => sum + region.resources, 0)
-  const totalSavings = awsRecommendations.reduce((sum, rec) => sum + rec.savings, 0)
+  // Loading state
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-orange-50 via-background to-orange-50 p-6">
+        <div className="max-w-7xl mx-auto space-y-6">
+          <UserHeader />
+          <Card>
+            <CardContent className="p-12">
+              <div className="flex flex-col items-center justify-center space-y-4">
+                <RefreshCw className="h-12 w-12 text-orange-600 animate-spin" />
+                <p className="text-lg font-medium text-muted-foreground">Loading AWS data...</p>
+                <p className="text-sm text-muted-foreground">Fetching resources, costs, and recommendations</p>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    )
+  }
+
+  // Error state
+  if (error) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-orange-50 via-background to-orange-50 p-6">
+        <div className="max-w-7xl mx-auto space-y-6">
+          <UserHeader />
+          <Card className="border-red-200 bg-red-50">
+            <CardContent className="p-12">
+              <div className="flex flex-col items-center justify-center space-y-4">
+                <AlertTriangle className="h-12 w-12 text-red-600" />
+                <p className="text-lg font-medium text-red-900">Failed to load AWS data</p>
+                <p className="text-sm text-red-700">{error}</p>
+                <Button
+                  onClick={() => window.location.reload()}
+                  className="bg-gradient-to-r from-orange-500 to-orange-600"
+                >
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  Retry
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    )
+  }
+
+  // Empty state - no data collected yet
+  if (!resourcesData?.resources?.length && !costsData?.dataPoints?.length) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-orange-50 via-background to-orange-50 p-6">
+        <div className="max-w-7xl mx-auto space-y-6">
+          <UserHeader />
+          <Card className="border-orange-200 bg-gradient-to-br from-orange-50 to-orange-100">
+            <CardContent className="p-12">
+              <div className="flex flex-col items-center justify-center space-y-4">
+                <Cloud className="h-16 w-16 text-orange-600" />
+                <h2 className="text-2xl font-bold text-orange-900">No AWS Data Yet</h2>
+                <p className="text-center text-orange-700 max-w-md">
+                  Connect your AWS account to start collecting resources, costs, and optimization recommendations.
+                </p>
+                <Button
+                  onClick={() => router.push('/settings')}
+                  className="bg-gradient-to-r from-orange-500 to-orange-600 mt-4"
+                  size="lg"
+                >
+                  <Settings className="h-5 w-5 mr-2" />
+                  Configure AWS Credentials
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-orange-50 via-background to-orange-50 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
+
+        {/* User Header */}
+        <UserHeader />
 
         {/* Header */}
         <motion.div
@@ -507,7 +803,10 @@ export default function AWSCloudPage() {
               <Download className="h-4 w-4 mr-2" />
               Export
             </Button>
-            <Button className="bg-gradient-to-r from-orange-500 to-orange-600">
+            <Button
+              className="bg-gradient-to-r from-orange-500 to-orange-600"
+              onClick={() => router.push('/settings')}
+            >
               <Settings className="h-4 w-4 mr-2" />
               Configure
             </Button>
@@ -529,7 +828,7 @@ export default function AWSCloudPage() {
                 </div>
 
                 <RegionFilter
-                  regions={awsRegions}
+                  regions={regionsForDropdown}
                   selectedRegion={selectedRegion}
                   onRegionChange={setSelectedRegion}
                 />
@@ -597,7 +896,11 @@ export default function AWSCloudPage() {
                 <div>
                   <p className="text-sm text-blue-800 font-medium">Total Resources</p>
                   <p className="text-2xl font-bold text-blue-900">{totalResources}</p>
-                  <p className="text-xs text-blue-600">Across {filteredRegions.length} regions</p>
+                  <p className="text-xs text-blue-600">
+                    {selectedRegion === 'all'
+                      ? `Across ${filteredRegions.length} regions`
+                      : `In ${selectedRegion}`}
+                  </p>
                 </div>
                 <Server className="h-8 w-8 text-blue-600" />
               </div>
@@ -829,18 +1132,28 @@ export default function AWSCloudPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="space-y-4">
-                  {awsRecommendations.map((rec, index) => (
-                    <motion.div
-                      key={rec.id}
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: index * 0.1 }}
-                    >
-                      <RecommendationCard recommendation={rec} />
-                    </motion.div>
-                  ))}
-                </div>
+                {awsRecommendationsFromData.length > 0 ? (
+                  <div className="space-y-4">
+                    {awsRecommendationsFromData.map((rec, index) => (
+                      <motion.div
+                        key={rec.id}
+                        initial={{ opacity: 0, y: 20 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: index * 0.1 }}
+                      >
+                        <RecommendationCard recommendation={rec} />
+                      </motion.div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-12">
+                    <CheckCircle className="h-16 w-16 text-green-500 mx-auto mb-4" />
+                    <h3 className="text-lg font-semibold text-green-900 mb-2">All Optimized!</h3>
+                    <p className="text-sm text-muted-foreground">
+                      No optimization recommendations at this time. Great job!
+                    </p>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>

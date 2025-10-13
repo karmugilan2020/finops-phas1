@@ -1,12 +1,14 @@
 "use client"
 
-import React, { useState, useMemo } from "react"
+import React, { useState, useMemo, useEffect } from "react"
+import { useRouter } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { UserHeader } from "@/components/UserHeader"
 import {
   Select,
   SelectContent,
@@ -440,9 +442,26 @@ const AzureRecommendationCard = ({ recommendation }: { recommendation: typeof az
 }
 
 export default function AzureCloudPage() {
+  const router = useRouter()
   const [selectedRegion, setSelectedRegion] = useState("all")
   const [selectedTimezone, setSelectedTimezone] = useState("all")
   const [selectedService, setSelectedService] = useState("all")
+
+  // Authentication check
+  useEffect(() => {
+    const checkAuth = async () => {
+      try {
+        const response = await fetch('/api/auth/me')
+        if (!response.ok) {
+          router.push('/login')
+        }
+      } catch (error) {
+        console.error('Auth check failed:', error)
+        router.push('/login')
+      }
+    }
+    checkAuth()
+  }, [])
 
   // Filter data based on selections
   const filteredRegions = useMemo(() => {
@@ -461,6 +480,9 @@ export default function AzureCloudPage() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-background to-blue-50 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
+
+        {/* User Header */}
+        <UserHeader />
 
         {/* Header */}
         <motion.div
@@ -489,7 +511,10 @@ export default function AzureCloudPage() {
               <Download className="h-4 w-4 mr-2" />
               Export
             </Button>
-            <Button className="bg-gradient-to-r from-blue-500 to-blue-600">
+            <Button
+              className="bg-gradient-to-r from-blue-500 to-blue-600"
+              onClick={() => router.push('/settings/credentials')}
+            >
               <Settings className="h-4 w-4 mr-2" />
               Configure
             </Button>

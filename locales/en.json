@@ -53,6 +53,7 @@
     "innovation": "Innovation Tracker",
     "technicalDebt": "Technical Debt",
     "profile": "Profile",
+    "signIn": "Sign In",
     "logout": "Log out"
   },
   "dashboard": {
