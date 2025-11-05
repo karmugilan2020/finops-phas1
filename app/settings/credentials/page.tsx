@@ -292,11 +292,23 @@ export default function CloudCredentialsPage() {
 // Add Credential Modal Component
 function AddCredentialModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const [provider, setProvider] = useState<'aws' | 'azure' | 'gcp'>('aws');
-  const [formData, setFormData] = useState({
+  const [awsFormData, setAwsFormData] = useState({
     name: '',
     accessKeyId: '',
     secretAccessKey: '',
     region: 'us-east-1',
+  });
+  const [azureFormData, setAzureFormData] = useState({
+    name: '',
+    tenantId: '',
+    clientId: '',
+    clientSecret: '',
+    subscriptionId: '',
+  });
+  const [gcpFormData, setGcpFormData] = useState({
+    name: '',
+    projectId: '',
+    serviceAccountKey: '',
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -307,19 +319,49 @@ function AddCredentialModal({ onClose, onSuccess }: { onClose: () => void; onSuc
     setLoading(true);
 
     try {
+      let credentials: any = {};
+      let regions: string[] = [];
+      let services: string[] = [];
+      let name = '';
+
+      if (provider === 'aws') {
+        name = awsFormData.name;
+        credentials = {
+          accessKeyId: awsFormData.accessKeyId,
+          secretAccessKey: awsFormData.secretAccessKey,
+          region: awsFormData.region,
+        };
+        regions = [awsFormData.region];
+        services = ['ec2', 'ebs', 's3', 'rds', 'lambda'];
+      } else if (provider === 'azure') {
+        name = azureFormData.name;
+        credentials = {
+          tenantId: azureFormData.tenantId,
+          clientId: azureFormData.clientId,
+          clientSecret: azureFormData.clientSecret,
+          subscriptionId: azureFormData.subscriptionId,
+        };
+        regions = ['eastus'];
+        services = ['compute', 'storage', 'sql', 'network'];
+      } else if (provider === 'gcp') {
+        name = gcpFormData.name;
+        credentials = {
+          projectId: gcpFormData.projectId,
+          serviceAccountKey: gcpFormData.serviceAccountKey,
+        };
+        regions = ['us-central1'];
+        services = ['compute', 'storage', 'bigquery'];
+      }
+
       const res = await fetch('/api/credentials', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           provider,
-          name: formData.name,
-          credentials: {
-            accessKeyId: formData.accessKeyId,
-            secretAccessKey: formData.secretAccessKey,
-            region: formData.region,
-          },
-          regions: [formData.region],
-          services: ['ec2', 'ebs', 's3', 'rds', 'lambda'],
+          name,
+          credentials,
+          regions,
+          services,
         }),
       });
 
@@ -373,11 +415,12 @@ function AddCredentialModal({ onClose, onSuccess }: { onClose: () => void; onSuc
               className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white"
             >
               <option value="aws">AWS</option>
-              <option value="azure">Azure (Coming Soon)</option>
-              <option value="gcp">GCP (Coming Soon)</option>
+              <option value="azure">Azure</option>
+              <option value="gcp">GCP</option>
             </select>
           </div>
 
+          {/* AWS Form */}
           {provider === 'aws' && (
             <>
               <div>
@@ -386,8 +429,8 @@ function AddCredentialModal({ onClose, onSuccess }: { onClose: () => void; onSuc
                 </label>
                 <input
                   type="text"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  value={awsFormData.name}
+                  onChange={(e) => setAwsFormData({ ...awsFormData, name: e.target.value })}
                   className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white"
                   placeholder="Production AWS Account"
                   required
@@ -400,8 +443,8 @@ function AddCredentialModal({ onClose, onSuccess }: { onClose: () => void; onSuc
                 </label>
                 <input
                   type="text"
-                  value={formData.accessKeyId}
-                  onChange={(e) => setFormData({ ...formData, accessKeyId: e.target.value })}
+                  value={awsFormData.accessKeyId}
+                  onChange={(e) => setAwsFormData({ ...awsFormData, accessKeyId: e.target.value })}
                   className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white"
                   placeholder="AKIA..."
                   required
@@ -414,8 +457,8 @@ function AddCredentialModal({ onClose, onSuccess }: { onClose: () => void; onSuc
                 </label>
                 <input
                   type="password"
-                  value={formData.secretAccessKey}
-                  onChange={(e) => setFormData({ ...formData, secretAccessKey: e.target.value })}
+                  value={awsFormData.secretAccessKey}
+                  onChange={(e) => setAwsFormData({ ...awsFormData, secretAccessKey: e.target.value })}
                   className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white"
                   placeholder="••••••••"
                   required
@@ -427,8 +470,8 @@ function AddCredentialModal({ onClose, onSuccess }: { onClose: () => void; onSuc
                   Default Region
                 </label>
                 <select
-                  value={formData.region}
-                  onChange={(e) => setFormData({ ...formData, region: e.target.value })}
+                  value={awsFormData.region}
+                  onChange={(e) => setAwsFormData({ ...awsFormData, region: e.target.value })}
                   className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white"
                 >
                   <option value="us-east-1">US East (N. Virginia)</option>
@@ -441,6 +484,140 @@ function AddCredentialModal({ onClose, onSuccess }: { onClose: () => void; onSuc
               <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
                 <p className="text-sm text-blue-800 dark:text-blue-300">
                   <strong>Note:</strong> Your credentials are encrypted before storage and never exposed in logs or API responses.
+                </p>
+              </div>
+            </>
+          )}
+
+          {/* Azure Form */}
+          {provider === 'azure' && (
+            <>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Credential Name
+                </label>
+                <input
+                  type="text"
+                  value={azureFormData.name}
+                  onChange={(e) => setAzureFormData({ ...azureFormData, name: e.target.value })}
+                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white"
+                  placeholder="Production Azure Subscription"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Tenant ID
+                </label>
+                <input
+                  type="text"
+                  value={azureFormData.tenantId}
+                  onChange={(e) => setAzureFormData({ ...azureFormData, tenantId: e.target.value })}
+                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white"
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Client ID (Application ID)
+                </label>
+                <input
+                  type="text"
+                  value={azureFormData.clientId}
+                  onChange={(e) => setAzureFormData({ ...azureFormData, clientId: e.target.value })}
+                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white"
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Client Secret
+                </label>
+                <input
+                  type="password"
+                  value={azureFormData.clientSecret}
+                  onChange={(e) => setAzureFormData({ ...azureFormData, clientSecret: e.target.value })}
+                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white"
+                  placeholder="••••••••"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Subscription ID
+                </label>
+                <input
+                  type="text"
+                  value={azureFormData.subscriptionId}
+                  onChange={(e) => setAzureFormData({ ...azureFormData, subscriptionId: e.target.value })}
+                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white"
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  required
+                />
+              </div>
+
+              <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+                <p className="text-sm text-blue-800 dark:text-blue-300">
+                  <strong>Note:</strong> Create an App Registration in Azure AD and grant it Cost Management Reader and Reader permissions.
+                </p>
+              </div>
+            </>
+          )}
+
+          {/* GCP Form */}
+          {provider === 'gcp' && (
+            <>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Credential Name
+                </label>
+                <input
+                  type="text"
+                  value={gcpFormData.name}
+                  onChange={(e) => setGcpFormData({ ...gcpFormData, name: e.target.value })}
+                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white"
+                  placeholder="Production GCP Project"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Project ID
+                </label>
+                <input
+                  type="text"
+                  value={gcpFormData.projectId}
+                  onChange={(e) => setGcpFormData({ ...gcpFormData, projectId: e.target.value })}
+                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white"
+                  placeholder="my-gcp-project"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Service Account Key (JSON)
+                </label>
+                <textarea
+                  value={gcpFormData.serviceAccountKey}
+                  onChange={(e) => setGcpFormData({ ...gcpFormData, serviceAccountKey: e.target.value })}
+                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700 dark:text-white font-mono text-sm"
+                  placeholder='{"type": "service_account", "project_id": "..."}'
+                  rows={6}
+                  required
+                />
+              </div>
+
+              <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+                <p className="text-sm text-blue-800 dark:text-blue-300">
+                  <strong>Note:</strong> Create a service account with Cloud Asset Viewer, Compute Viewer, and BigQuery User roles.
                 </p>
               </div>
             </>

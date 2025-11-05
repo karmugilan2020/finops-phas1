@@ -37,7 +37,17 @@ export class EncryptionService {
    */
   static decrypt(encryptedText: string): string {
     try {
+      // Handle the case where encryptedText might not be a string
+      if (typeof encryptedText !== 'string') {
+        console.error('Decryption error: encryptedText is not a string, type:', typeof encryptedText);
+        throw new Error('Failed to decrypt data: invalid input type');
+      }
+
       const parts = encryptedText.split(':');
+      if (parts.length < 2) {
+        throw new Error('Invalid encrypted text format');
+      }
+
       const iv = Buffer.from(parts.shift()!, 'hex');
       const encrypted = parts.join(':');
 
@@ -66,10 +76,32 @@ export class EncryptionService {
 
   /**
    * Decrypt cloud credentials object
+   * Handles both encrypted strings and plain JSON objects (for backwards compatibility)
    */
-  static decryptCredentials(encryptedCredentials: string): any {
-    const decrypted = this.decrypt(encryptedCredentials);
-    return JSON.parse(decrypted);
+  static decryptCredentials(encryptedCredentials: string | any): any {
+    // If it's already an object (not encrypted), return as-is
+    if (typeof encryptedCredentials === 'object' && encryptedCredentials !== null) {
+      console.log('⚠️  Credentials are stored as plain JSON (not encrypted). This is a security risk.');
+      return encryptedCredentials;
+    }
+
+    // If it's a string, try to decrypt
+    if (typeof encryptedCredentials === 'string') {
+      try {
+        const decrypted = this.decrypt(encryptedCredentials);
+        return JSON.parse(decrypted);
+      } catch (error) {
+        // If decryption fails, try parsing as JSON (legacy format)
+        console.warn('⚠️  Failed to decrypt, attempting to parse as plain JSON');
+        try {
+          return JSON.parse(encryptedCredentials);
+        } catch (parseError) {
+          throw new Error('Failed to decrypt or parse credentials');
+        }
+      }
+    }
+
+    throw new Error('Invalid credentials format');
   }
 }
 

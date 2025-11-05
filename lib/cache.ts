@@ -18,6 +18,11 @@ export class CacheService {
    */
   static async get<T>(tenantId: string, key: string): Promise<T | null> {
     try {
+      // Check if Redis is available
+      if (!redis || redis.status !== 'ready') {
+        return null;
+      }
+
       const cacheKey = this.getTenantKey(tenantId, key);
       const cached = await redis.get(cacheKey);
 
@@ -25,7 +30,7 @@ export class CacheService {
 
       return JSON.parse(cached) as T;
     } catch (error) {
-      console.error('Cache get error:', error);
+      // Silently fail - cache is optional
       return null;
     }
   }
@@ -35,10 +40,15 @@ export class CacheService {
    */
   static async set(tenantId: string, key: string, data: any, ttl: number = 3600): Promise<void> {
     try {
+      // Check if Redis is available
+      if (!redis || redis.status !== 'ready') {
+        return;
+      }
+
       const cacheKey = this.getTenantKey(tenantId, key);
       await redis.setex(cacheKey, ttl, JSON.stringify(data));
     } catch (error) {
-      console.error('Cache set error:', error);
+      // Silently fail - cache is optional
     }
   }
 

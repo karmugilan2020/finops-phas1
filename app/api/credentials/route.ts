@@ -71,6 +71,19 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    // Trigger initial data collection asynchronously (don't wait for it)
+    // This will populate the dashboard with initial data
+    fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/collect-data`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Cookie': request.headers.get('cookie') || '',
+      },
+      body: JSON.stringify({ credentialId: credential.id }),
+    })
+      .then(() => console.log(`🚀 Initiated data collection for credential: ${credential.name}`))
+      .catch((err) => console.error(`Failed to trigger data collection: ${err.message}`));
+
     return NextResponse.json({
       credential: {
         id: credential.id,
@@ -80,6 +93,7 @@ export async function POST(request: NextRequest) {
         services: credential.services,
         status: credential.status,
       },
+      message: 'Credential added successfully. Initial data collection has been started.',
     });
   } catch (error: any) {
     console.error('Failed to create credential:', error);

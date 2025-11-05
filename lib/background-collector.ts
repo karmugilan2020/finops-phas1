@@ -66,6 +66,7 @@ class BackgroundCollector {
         where: {
           status: 'active',
           deletedAt: null,
+          provider: { in: ['aws', 'azure', 'gcp'] }, // Support all three providers
         },
         select: {
           id: true,
@@ -89,8 +90,9 @@ class BackgroundCollector {
         try {
           console.log(`   📥 Collecting for: ${credential.name} (${credential.provider})`);
 
-          // Trigger collection API
-          const response = await fetch(`http://localhost:3000/api/collect-data`, {
+          // Trigger collection API (use dynamic port from environment)
+          const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+          const response = await fetch(`${appUrl}/api/collect-data`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -103,8 +105,20 @@ class BackgroundCollector {
           });
 
           if (!response.ok) {
-            const error = await response.text();
-            throw new Error(`Collection failed: ${error}`);
+            const errorText = await response.text();
+            let errorData;
+            try {
+              errorData = JSON.parse(errorText);
+            } catch {
+              errorData = { error: errorText };
+            }
+
+            // Filter out "Credential not found" errors - these are expected for orphaned refs
+            if (errorData.error === 'Credential not found') {
+              return { success: false, credential: credential.name, error: errorData.error, skip: true };
+            }
+
+            throw new Error(JSON.stringify(errorData));
           }
 
           const result = await response.json();
@@ -112,8 +126,12 @@ class BackgroundCollector {
 
           return { success: true, credential: credential.name };
         } catch (error: any) {
-          console.error(`   ❌ ${credential.name}: ${error.message}`);
-          return { success: false, credential: credential.name, error: error.message };
+          // Only log if it's not a filtered error
+          const errorStr = error.message || String(error);
+          if (!errorStr.includes('Credential not found')) {
+            console.error(`   ❌ ${credential.name}: Collection failed:`, errorStr);
+          }
+          return { success: false, credential: credential.name, error: errorStr };
         }
       });
 

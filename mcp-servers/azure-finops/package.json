@@ -1,0 +1,46 @@
+{
+  "name": "azure-finops-mcp",
+  "version": "1.0.0",
+  "description": "Azure FinOps MCP Server - Real-time cost optimization and resource management",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "azure-finops-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc --watch",
+    "start": "node dist/index.js",
+    "dev": "tsc && node dist/index.js"
+  },
+  "keywords": [
+    "azure",
+    "finops",
+    "cost-optimization",
+    "mcp",
+    "cloud-management"
+  ],
+  "author": "CloudOptima",
+  "license": "MIT",
+  "dependencies": {
+    "@azure/identity": "^4.0.0",
+    "@azure/arm-costmanagement": "^1.0.0",
+    "@azure/arm-resourcegraph": "^5.0.0",
+    "@azure/arm-resources": "^5.2.0",
+    "@azure/arm-compute": "^21.0.0",
+    "@azure/arm-storage": "^18.2.0",
+    "@azure/arm-sql": "^10.0.0",
+    "@azure/arm-network": "^33.0.0",
+    "@azure/monitor-query": "^1.1.0",
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "date-fns": "^4.1.0",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

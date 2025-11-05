@@ -66,7 +66,8 @@ import {
   Heart,
   Sparkles,
   Brain,
-  Container
+  Container,
+  ArrowLeft
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { motion, AnimatePresence } from "framer-motion"
@@ -446,6 +447,14 @@ export default function AzureCloudPage() {
   const [selectedRegion, setSelectedRegion] = useState("all")
   const [selectedTimezone, setSelectedTimezone] = useState("all")
   const [selectedService, setSelectedService] = useState("all")
+  const [loading, setLoading] = useState(true)
+
+  // Real data from API
+  const [costByService, setCostByService] = useState<any>(null)
+  const [costByRegion, setCostByRegion] = useState<any>(null)
+  const [recommendations, setRecommendations] = useState<any>(null)
+  const [trends, setTrends] = useState<any>(null)
+  const [forecast, setForecast] = useState<any>(null)
 
   // Authentication check
   useEffect(() => {
@@ -463,18 +472,77 @@ export default function AzureCloudPage() {
     checkAuth()
   }, [])
 
+  // Fetch all data
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true)
+        const [servicesRes, regionsRes, recsRes, trendsRes, forecastRes] = await Promise.all([
+          fetch('/api/azure/cost-by-service?days=30'),
+          fetch('/api/azure/cost-by-region?days=30'),
+          fetch('/api/azure/recommendations'),
+          fetch('/api/azure/trends?days=30'),
+          fetch('/api/azure/forecast?days=30')
+        ])
+
+        if (servicesRes.ok) setCostByService(await servicesRes.json())
+        if (regionsRes.ok) setCostByRegion(await regionsRes.json())
+        if (recsRes.ok) setRecommendations(await recsRes.json())
+        if (trendsRes.ok) setTrends(await trendsRes.json())
+        if (forecastRes.ok) setForecast(await forecastRes.json())
+      } catch (error) {
+        console.error('Failed to fetch Azure data:', error)
+      } finally {
+        setLoading(false)
+      }
+    }
+    fetchData()
+  }, [])
+
+  // Use real data for services or fallback to dummy
+  const displayServices = costByService?.services?.map((s: any) => ({
+    name: s.service,
+    count: 0, // Not available from API
+    cost: s.cost,
+    utilization: 0, // Not available from API
+    color: azureServices.find(as => as.name.includes(s.service))?.color || "#0078D4",
+    icon: Server
+  })) || azureServices
+
+  // Use real data for regions or fallback to dummy
+  const displayRegions = costByRegion?.regions?.map((r: any) => ({
+    id: r.region.toLowerCase().replace(/\s+/g, '-'),
+    name: r.region,
+    timezone: "UTC+0",
+    resources: 0, // Not available from API
+    cost: r.cost,
+    location: r.region
+  })) || azureRegions
+
+  // Use real recommendations or fallback to dummy
+  const displayRecommendations = recommendations?.recommendations || azureRecommendations
+
+  // Use real trends or fallback to dummy
+  const displayTrends = trends?.trend?.map((t: any) => ({
+    date: t.date,
+    cost: t.cost,
+    forecast: t.cost * 1.05, // Rough estimate
+    optimized: t.cost * 0.85  // Rough estimate
+  })) || azureCostTrends
+
   // Filter data based on selections
   const filteredRegions = useMemo(() => {
-    let regions = azureRegions
+    const regions = displayRegions
     if (selectedTimezone !== "all") {
-      regions = regions.filter(r => r.timezone === selectedTimezone)
+      return regions.filter(r => r.timezone === selectedTimezone)
     }
     return regions
-  }, [selectedTimezone])
+  }, [selectedTimezone, displayRegions])
 
-  const totalCost = filteredRegions.reduce((sum, region) => sum + region.cost, 0)
+  // Calculate real metrics from API data or fallback to dummy data
+  const totalCost = costByService?.totalCost || filteredRegions.reduce((sum, region) => sum + region.cost, 0)
   const totalResources = filteredRegions.reduce((sum, region) => sum + region.resources, 0)
-  const totalSavings = azureRecommendations.reduce((sum, rec) => sum + rec.savings, 0)
+  const totalSavings = recommendations?.summary?.totalSavings || azureRecommendations.reduce((sum, rec) => sum + rec.savings, 0)
   const avgSecurityScore = Math.round(azureSecurityData.reduce((sum, item) => sum + item.score, 0) / azureSecurityData.length)
 
   return (
@@ -491,6 +559,15 @@ export default function AzureCloudPage() {
           className="flex items-center justify-between"
         >
           <div className="flex items-center space-x-4">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => router.push('/finops/phase1')}
+              className="flex items-center space-x-2 hover:bg-blue-50"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back to Dashboard</span>
+            </Button>
             <div className="p-3 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl">
               <Cloud className="h-8 w-8 text-white" />
             </div>
@@ -547,7 +624,7 @@ export default function AzureCloudPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Services</SelectItem>
-                    {azureServices.map(service => (
+                    {displayServices.map(service => (
                       <SelectItem key={service.name} value={service.name}>
                         <div className="flex items-center space-x-2">
                           <service.icon className="h-3 w-3" />
@@ -656,9 +733,9 @@ export default function AzureCloudPage() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <AzureServiceDonutChart data={azureServices} />
+                  <AzureServiceDonutChart data={displayServices} />
                   <div className="grid grid-cols-2 gap-2 mt-4">
-                    {azureServices.slice(0, 4).map((service, index) => (
+                    {displayServices.slice(0, 4).map((service, index) => (
                       <div key={service.name} className="flex items-center space-x-2 text-xs">
                         <div
                           className="w-3 h-3 rounded-full"
@@ -681,7 +758,7 @@ export default function AzureCloudPage() {
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-3">
-                    {filteredRegions.slice(0, 6).map((region, index) => (
+                    {displayRegions.slice(0, 6).map((region, index) => (
                       <motion.div
                         key={region.id}
                         initial={{ opacity: 0, x: -20 }}
@@ -710,7 +787,7 @@ export default function AzureCloudPage() {
           {/* Resources Tab */}
           <TabsContent value="resources" className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              {azureServices.map((service, index) => (
+              {displayServices.map((service, index) => (
                 <motion.div
                   key={service.name}
                   initial={{ opacity: 0, y: 20 }}
@@ -805,7 +882,7 @@ export default function AzureCloudPage() {
                 </CardHeader>
                 <CardContent>
                   <ResponsiveContainer width="100%" height={300}>
-                    <LineChart data={azureCostTrends}>
+                    <LineChart data={displayTrends}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" opacity={0.5} />
                       <XAxis dataKey="date" stroke="#6B7280" fontSize={12} />
                       <YAxis stroke="#6B7280" fontSize={12} tickFormatter={(value) => `$${(value / 1000).toFixed(0)}k`} />
@@ -898,7 +975,7 @@ export default function AzureCloudPage() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
-                  {azureRecommendations.map((rec, index) => (
+                  {displayRecommendations.map((rec, index) => (
                     <motion.div
                       key={rec.id}
                       initial={{ opacity: 0, y: 20 }}

@@ -59,7 +59,9 @@ import {
   Download,
   RefreshCw,
   Heart,
-  Sparkles
+  Sparkles,
+  ChevronDown,
+  ArrowLeft
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { motion, AnimatePresence } from "framer-motion"
@@ -226,41 +228,129 @@ const TimezoneFilter = ({ selectedTimezone, onTimezoneChange }: {
   )
 }
 
-const ServiceDonutChart = ({ data }: { data: typeof awsServices }) => (
-  <ResponsiveContainer width="100%" height={300}>
-    <PieChart>
-      <Pie
-        data={data}
-        cx="50%"
-        cy="50%"
-        innerRadius={60}
-        outerRadius={120}
-        paddingAngle={2}
-        dataKey="cost"
+const ServiceDonutChart = ({ data }: { data: typeof awsServices }) => {
+  // Check if we have cost data
+  const hasCostData = data.some(d => d.cost > 0)
+
+  // If no cost data, use resource count as the metric
+  const chartDataKey = hasCostData ? "cost" : "count"
+  const displayData = data.filter(d => d.count > 0) // Always show services with resources
+
+  // Vibrant color palette
+  const VIBRANT_COLORS = [
+    '#FF6B6B', // Bright Red
+    '#4ECDC4', // Turquoise
+    '#45B7D1', // Sky Blue
+    '#FFA07A', // Light Salmon
+    '#BB8FCE', // Purple
+    '#F8B739', // Orange
+    '#EF476F', // Pink
+    '#52B788', // Green
+    '#F7DC6F', // Yellow
+    '#85C1E2', // Light Blue
+    '#98D8C8', // Mint
+    '#06FFA5'  // Neon Green
+  ]
+
+  // Enhance data with vibrant colors
+  const enhancedData = displayData.map((item, index) => ({
+    ...item,
+    color: VIBRANT_COLORS[index % VIBRANT_COLORS.length]
+  }))
+
+  const total = enhancedData.reduce((sum, item) => sum + item[chartDataKey], 0)
+
+  console.log('Donut Chart Data:', enhancedData, 'Using metric:', chartDataKey, 'Total:', total)
+
+  if (enhancedData.length === 0) {
+    return (
+      <div className="flex items-center justify-center h-[300px]">
+        <p className="text-sm text-muted-foreground">No services found</p>
+      </div>
+    )
+  }
+
+  // Custom label that shows percentage inside segments
+  const renderCustomLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }: any) => {
+    const RADIAN = Math.PI / 180
+    const radius = innerRadius + (outerRadius - innerRadius) * 0.5
+    const x = cx + radius * Math.cos(-midAngle * RADIAN)
+    const y = cy + radius * Math.sin(-midAngle * RADIAN)
+
+    // Only show label if percentage is > 5%
+    if (percent < 0.05) return null
+
+    return (
+      <text
+        x={x}
+        y={y}
+        fill="white"
+        textAnchor={x > cx ? 'start' : 'end'}
+        dominantBaseline="central"
+        className="font-bold text-sm"
+        style={{ textShadow: '1px 1px 2px rgba(0,0,0,0.8)' }}
       >
-        {data.map((entry, index) => (
-          <Cell key={`cell-${index}`} fill={entry.color} />
-        ))}
-      </Pie>
-      <Tooltip
-        content={({ active, payload }) => {
-          if (active && payload && payload.length) {
-            const data = payload[0].payload
-            return (
-              <div className="bg-white/95 backdrop-blur-sm p-3 rounded-lg shadow-lg border border-orange-200">
-                <p className="font-medium text-sm">{data.name}</p>
-                <p className="text-xs text-muted-foreground">{data.count} resources</p>
-                <p className="text-xs">Cost: <span className="font-semibold">${data.cost.toLocaleString()}</span></p>
-                <p className="text-xs">Utilization: <span className="font-semibold">{data.utilization}%</span></p>
-              </div>
-            )
-          }
-          return null
-        }}
-      />
-    </PieChart>
-  </ResponsiveContainer>
-)
+        {`${(percent * 100).toFixed(0)}%`}
+      </text>
+    )
+  }
+
+  // Custom tooltip
+  const CustomTooltip = ({ active, payload }: any) => {
+    if (active && payload && payload.length) {
+      const data = payload[0].payload
+      const value = data[chartDataKey]
+      const percent = ((value / total) * 100).toFixed(1)
+
+      return (
+        <div className="bg-white/95 backdrop-blur-sm p-3 rounded-lg shadow-xl border-2 border-orange-400">
+          <p className="font-bold text-sm mb-1" style={{ color: data.color }}>{data.name}</p>
+          <p className="text-xs text-muted-foreground">{data.count} resources</p>
+          {hasCostData ? (
+            <p className="text-sm font-semibold text-green-600">${Number(data.cost).toLocaleString()}/mo</p>
+          ) : (
+            <p className="text-xs text-orange-600 font-medium">Cost data unavailable</p>
+          )}
+          <p className="text-xs mt-1">
+            <span className="font-semibold">{percent}%</span> of total
+          </p>
+          {data.utilization && (
+            <p className="text-xs">Utilization: <span className="font-semibold">{data.utilization}%</span></p>
+          )}
+        </div>
+      )
+    }
+    return null
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height={320}>
+      <PieChart>
+        <Pie
+          data={enhancedData}
+          cx="50%"
+          cy="50%"
+          innerRadius={70}
+          outerRadius={110}
+          paddingAngle={3}
+          dataKey={chartDataKey}
+          label={renderCustomLabel}
+          labelLine={false}
+        >
+          {enhancedData.map((entry, index) => (
+            <Cell
+              key={`cell-${index}`}
+              fill={entry.color}
+              stroke="white"
+              strokeWidth={2}
+            />
+          ))}
+        </Pie>
+        <Tooltip content={<CustomTooltip />} />
+      </PieChart>
+    </ResponsiveContainer>
+  )
+}
 
 const UtilizationChart = ({ data }: { data: typeof utilizationData }) => (
   <ResponsiveContainer width="100%" height={300}>
@@ -462,6 +552,7 @@ export default function AWSCloudPage() {
   const [selectedRegion, setSelectedRegion] = useState("all")
   const [selectedTimezone, setSelectedTimezone] = useState("all")
   const [selectedService, setSelectedService] = useState("all")
+  const [expandedService, setExpandedService] = useState<string | null>(null)
 
   // Reset region filter on mount
   useEffect(() => {
@@ -477,6 +568,10 @@ export default function AWSCloudPage() {
   const [costsData, setCostsData] = useState<any>(null)
   const [recommendationsData, setRecommendationsData] = useState<any>(null)
   const [allRegionsData, setAllRegionsData] = useState<any>(null)
+  const [costByService, setCostByService] = useState<any>(null)
+  const [costByRegion, setCostByRegion] = useState<any>(null)
+  const [trends, setTrends] = useState<any>(null)
+  const [forecast, setForecast] = useState<any>(null)
 
   // Authentication check
   useEffect(() => {
@@ -527,10 +622,14 @@ export default function AWSCloudPage() {
           params.append('resourceType', mapServiceNameToResourceType(selectedService))
         }
 
-        const [resourcesRes, costsRes, recommendationsRes] = await Promise.all([
+        const [resourcesRes, costsRes, recommendationsRes, servicesRes, regionsRes, trendsRes, forecastRes] = await Promise.all([
           fetch(`/api/aws/resources?${params.toString()}`),
           fetch('/api/aws/costs'),
-          fetch('/api/aws/recommendations')
+          fetch('/api/aws/recommendations'),
+          fetch('/api/aws/cost-by-service?days=30'),
+          fetch('/api/aws/cost-by-region?days=30'),
+          fetch('/api/aws/trends?days=30'),
+          fetch('/api/aws/forecast?days=30')
         ])
 
         if (!resourcesRes.ok || !costsRes.ok || !recommendationsRes.ok) {
@@ -542,6 +641,15 @@ export default function AWSCloudPage() {
           costsRes.json(),
           recommendationsRes.json()
         ])
+
+        // Fetch additional analytics data
+        if (servicesRes.ok) setCostByService(await servicesRes.json())
+        if (regionsRes.ok) setCostByRegion(await regionsRes.json())
+        if (trendsRes.ok) setTrends(await trendsRes.json())
+        if (forecastRes.ok) setForecast(await forecastRes.json())
+
+        console.log('Resources API Response:', resources)
+        console.log('Individual Resources:', resources?.resources?.slice(0, 5))
 
         setResourcesData(resources)
         setCostsData(costs)
@@ -639,18 +747,24 @@ export default function AWSCloudPage() {
   const awsServicesFromData = useMemo(() => {
     if (!resourcesData?.summary?.byType) return []
 
-    return Object.entries(resourcesData.summary.byType).map(([type, data]: [string, any]) => {
+    const services = Object.entries(resourcesData.summary.byType).map(([type, data]: [string, any]) => {
       const serviceName = mapResourceTypeToServiceName(type)
       const mockService = awsServices.find(s => s.name === serviceName) || awsServices[0]
+      const costValue = typeof data.cost === 'number' ? data.cost : (data.cost ? parseFloat(data.cost) : 0)
       return {
         name: serviceName,
         count: data.count,
-        cost: data.cost,
+        cost: costValue,
         utilization: mockService.utilization, // Keep mock utilization for now
         color: mockService.color,
         icon: mockService.icon
       }
     })
+
+    console.log('AWS Services Data:', services)
+    console.log('Resource Data Summary:', resourcesData?.summary)
+
+    return services
   }, [resourcesData])
 
   // Get recommendations from real data
@@ -783,6 +897,15 @@ export default function AWSCloudPage() {
           className="flex items-center justify-between"
         >
           <div className="flex items-center space-x-4">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => router.push('/finops/phase1')}
+              className="flex items-center space-x-2 hover:bg-orange-50"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back to Dashboard</span>
+            </Button>
             <div className="p-3 bg-gradient-to-br from-orange-500 to-orange-600 rounded-xl">
               <Cloud className="h-8 w-8 text-white" />
             </div>
@@ -795,11 +918,64 @@ export default function AWSCloudPage() {
           </div>
 
           <div className="flex items-center space-x-3">
-            <Button variant="outline" size="sm">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                setLoading(true)
+                try {
+                  const [resourcesRes, costsRes, recommendationsRes] = await Promise.all([
+                    fetch('/api/aws/resources?provider=aws'),
+                    fetch('/api/aws/costs'),
+                    fetch('/api/aws/recommendations')
+                  ])
+                  if (resourcesRes.ok && costsRes.ok && recommendationsRes.ok) {
+                    const [resources, costs, recommendations] = await Promise.all([
+                      resourcesRes.json(),
+                      costsRes.json(),
+                      recommendationsRes.json()
+                    ])
+                    setResourcesData(resources)
+                    setCostsData(costs)
+                    setRecommendationsData(recommendations)
+                    setAllRegionsData(resources)
+                  }
+                } finally {
+                  setLoading(false)
+                }
+              }}
+            >
               <RefreshCw className="h-4 w-4 mr-2" />
               Refresh
             </Button>
-            <Button variant="outline" size="sm">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                // Export all data as CSV
+                const csvData = []
+                csvData.push(['Resource Type', 'Resource ID', 'Name', 'Region', 'State', 'Monthly Cost'])
+
+                resourcesData?.resources?.forEach((res: any) => {
+                  csvData.push([
+                    res.resourceType,
+                    res.resourceId,
+                    res.name || '',
+                    res.region || '',
+                    res.state || '',
+                    res.monthlyCost?.toString() || '0'
+                  ])
+                })
+
+                const csv = csvData.map(row => row.map(cell => `"${cell}"`).join(',')).join('\n')
+                const blob = new Blob([csv], { type: 'text/csv' })
+                const url = URL.createObjectURL(blob)
+                const a = document.createElement('a')
+                a.href = url
+                a.download = `aws-resources-${new Date().toISOString().split('T')[0]}.csv`
+                a.click()
+              }}
+            >
               <Download className="h-4 w-4 mr-2" />
               Export
             </Button>
@@ -956,18 +1132,47 @@ export default function AWSCloudPage() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <ServiceDonutChart data={filteredServices} />
-                  <div className="grid grid-cols-2 gap-2 mt-4">
-                    {filteredServices.slice(0, 4).map((service, index) => (
-                      <div key={service.name} className="flex items-center space-x-2 text-xs">
-                        <div
-                          className="w-3 h-3 rounded-full"
-                          style={{ backgroundColor: service.color }}
-                        />
-                        <span>{service.name}: ${service.cost.toLocaleString()}</span>
+                  {filteredServices.length > 0 ? (
+                    <>
+                      <ServiceDonutChart data={filteredServices} />
+                      <div className="mt-4 grid grid-cols-2 gap-3">
+                        {filteredServices.slice(0, 6).map((service, index) => {
+                          const VIBRANT_COLORS = [
+                            '#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', '#BB8FCE', '#F8B739',
+                            '#EF476F', '#52B788', '#F7DC6F', '#85C1E2', '#98D8C8', '#06FFA5'
+                          ]
+                          const color = VIBRANT_COLORS[index % VIBRANT_COLORS.length]
+
+                          return (
+                            <div
+                              key={service.name}
+                              className="flex items-center space-x-2 text-sm p-2 rounded-lg hover:bg-gray-50 transition-colors"
+                              style={{ borderLeft: `3px solid ${color}` }}
+                            >
+                              <div
+                                className="w-4 h-4 rounded-full ring-2 ring-white shadow-sm shrink-0"
+                                style={{ backgroundColor: color }}
+                              />
+                              <div className="flex-1 min-w-0">
+                                <span className="truncate block font-medium">{service.name}</span>
+                                <span className="font-bold text-green-600 text-xs">
+                                  ${service.cost.toLocaleString()}/mo
+                                </span>
+                              </div>
+                            </div>
+                          )
+                        })}
                       </div>
-                    ))}
-                  </div>
+                    </>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center py-12">
+                      <Server className="h-12 w-12 text-muted-foreground mb-3" />
+                      <p className="text-sm text-muted-foreground text-center">
+                        No service data available.<br />
+                        Resources will appear here once discovered.
+                      </p>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -1010,53 +1215,152 @@ export default function AWSCloudPage() {
           {/* Resources Tab */}
           <TabsContent value="resources" className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              {filteredServices.map((service, index) => (
-                <motion.div
-                  key={service.name}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.1 }}
-                >
-                  <Card className="hover:shadow-lg transition-all duration-300 cursor-pointer group">
-                    <CardContent className="p-4">
-                      <div className="flex items-center space-x-3 mb-3">
-                        <div
-                          className="p-2 rounded-lg text-white group-hover:scale-110 transition-transform"
-                          style={{ backgroundColor: service.color }}
-                        >
-                          <service.icon className="h-4 w-4" />
-                        </div>
-                        <div>
-                          <h3 className="font-semibold text-sm">{service.name}</h3>
-                          <p className="text-xs text-muted-foreground">{service.count} resources</p>
-                        </div>
-                      </div>
+              {filteredServices.map((service, index) => {
+                const isExpanded = expandedService === service.name
+                const serviceResources = resourcesData?.resources?.filter((res: any) =>
+                  mapResourceTypeToServiceName(res.resourceType) === service.name
+                ) || []
 
-                      <div className="space-y-2">
-                        <div className="flex justify-between text-xs">
-                          <span className="text-muted-foreground">Utilization</span>
-                          <span className="font-medium">{service.utilization}%</span>
-                        </div>
-                        <div className="w-full bg-muted rounded-full h-2">
-                          <div
-                            className="h-2 rounded-full transition-all duration-1000"
-                            style={{
-                              width: `${service.utilization}%`,
-                              backgroundColor: service.color
-                            }}
-                          />
-                        </div>
-                        <div className="text-right">
-                          <div className="text-lg font-bold text-green-600">
-                            ${service.cost.toLocaleString()}
+                return (
+                  <motion.div
+                    key={service.name}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: index * 0.1 }}
+                    className={isExpanded ? "md:col-span-2 lg:col-span-4" : ""}
+                  >
+                    <Card
+                      className={cn(
+                        "hover:shadow-lg transition-all duration-300 cursor-pointer group",
+                        isExpanded && "ring-2 ring-orange-400 shadow-xl"
+                      )}
+                      onClick={() => setExpandedService(isExpanded ? null : service.name)}
+                    >
+                      <CardContent className="p-4">
+                        <div className="flex items-center justify-between mb-3">
+                          <div className="flex items-center space-x-3">
+                            <div
+                              className="p-2 rounded-lg text-white group-hover:scale-110 transition-transform"
+                              style={{ backgroundColor: service.color }}
+                            >
+                              <service.icon className="h-4 w-4" />
+                            </div>
+                            <div>
+                              <h3 className="font-semibold text-sm">{service.name}</h3>
+                              <p className="text-xs text-muted-foreground">{service.count} resources</p>
+                            </div>
                           </div>
-                          <div className="text-xs text-muted-foreground">monthly cost</div>
+                          <motion.div
+                            animate={{ rotate: isExpanded ? 180 : 0 }}
+                            transition={{ duration: 0.3 }}
+                          >
+                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                          </motion.div>
                         </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </motion.div>
-              ))}
+
+                        <div className="space-y-2">
+                          <div className="flex justify-between text-xs">
+                            <span className="text-muted-foreground">Utilization</span>
+                            <span className="font-medium">{service.utilization}%</span>
+                          </div>
+                          <div className="w-full bg-muted rounded-full h-2">
+                            <div
+                              className="h-2 rounded-full transition-all duration-1000"
+                              style={{
+                                width: `${service.utilization}%`,
+                                backgroundColor: service.color
+                              }}
+                            />
+                          </div>
+                          <div className="text-right">
+                            <div className="text-lg font-bold text-green-600">
+                              ${service.cost.toLocaleString()}
+                            </div>
+                            <div className="text-xs text-muted-foreground">monthly cost</div>
+                          </div>
+                        </div>
+
+                        {/* Expanded Details - Individual Resources */}
+                        {isExpanded && serviceResources.length > 0 && (
+                          <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: "auto" }}
+                            exit={{ opacity: 0, height: 0 }}
+                            className="mt-4 pt-4 border-t"
+                          >
+                            <p className="text-sm font-semibold text-muted-foreground mb-3">
+                              {service.name} Resources ({serviceResources.length}):
+                            </p>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-96 overflow-y-auto">
+                              {serviceResources.map((res: any, idx: number) => (
+                                <motion.div
+                                  key={idx}
+                                  initial={{ opacity: 0, scale: 0.95 }}
+                                  animate={{ opacity: 1, scale: 1 }}
+                                  transition={{ delay: idx * 0.05 }}
+                                  className="p-3 bg-muted/40 rounded-lg border hover:border-orange-300 hover:bg-muted/60 transition-colors"
+                                >
+                                  <div className="space-y-2">
+                                    <div className="flex items-start justify-between">
+                                      <div className="flex-1 min-w-0">
+                                        <p className="font-mono text-xs font-semibold text-orange-600 truncate" title={res.name || res.resourceId}>
+                                          {res.name || res.resourceId}
+                                        </p>
+                                        <p className="text-xs text-muted-foreground truncate">
+                                          {res.resourceType}
+                                        </p>
+                                      </div>
+                                      <Badge variant="outline" className="text-xs shrink-0 ml-2">
+                                        {res.state}
+                                      </Badge>
+                                    </div>
+
+                                    <div className="flex items-center justify-between">
+                                      <div className="text-xs">
+                                        <MapPin className="h-3 w-3 inline mr-1 text-muted-foreground" />
+                                        <span className="text-muted-foreground">{res.region}</span>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center justify-between pt-2 border-t">
+                                      <span className="text-sm font-bold text-green-600">
+                                        ${typeof res.monthlyCost === 'number' ? res.monthlyCost.toFixed(2) : (res.monthlyCost ? parseFloat(res.monthlyCost).toFixed(2) : '0.00')}/mo
+                                      </span>
+                                      {res.optimizationScore !== null && res.optimizationScore !== undefined && (
+                                        <Badge variant="secondary" className="text-xs">
+                                          Score: {res.optimizationScore}%
+                                        </Badge>
+                                      )}
+                                    </div>
+
+                                    {res.tags && Object.keys(res.tags).length > 0 && (
+                                      <div className="flex flex-wrap gap-1 pt-2">
+                                        {Object.entries(res.tags).slice(0, 2).map(([key, value]: [string, any]) => (
+                                          <Badge key={key} variant="secondary" className="text-xs">
+                                            {key}: {value}
+                                          </Badge>
+                                        ))}
+                                        {Object.keys(res.tags).length > 2 && (
+                                          <Badge variant="secondary" className="text-xs">
+                                            +{Object.keys(res.tags).length - 2} more
+                                          </Badge>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </motion.div>
+                              ))}
+                            </div>
+                            <p className="text-xs text-center text-muted-foreground mt-3 pt-3 border-t">
+                              Click card again to collapse
+                            </p>
+                          </motion.div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </motion.div>
+                )
+              })}
             </div>
           </TabsContent>
 

@@ -66,7 +66,8 @@ import {
   Brain,
   Container,
   Code,
-  Workflow
+  Workflow,
+  ArrowLeft
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { motion, AnimatePresence } from "framer-motion"
@@ -451,6 +452,14 @@ export default function GCPCloudPage() {
   const [selectedRegion, setSelectedRegion] = useState("all")
   const [selectedTimezone, setSelectedTimezone] = useState("all")
   const [selectedService, setSelectedService] = useState("all")
+  const [loading, setLoading] = useState(true)
+
+  // Real data from API
+  const [costByService, setCostByService] = useState<any>(null)
+  const [costByRegion, setCostByRegion] = useState<any>(null)
+  const [recommendations, setRecommendations] = useState<any>(null)
+  const [trends, setTrends] = useState<any>(null)
+  const [forecast, setForecast] = useState<any>(null)
 
   // Authentication check
   useEffect(() => {
@@ -468,18 +477,77 @@ export default function GCPCloudPage() {
     checkAuth()
   }, [])
 
+  // Fetch all data
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true)
+        const [servicesRes, regionsRes, recsRes, trendsRes, forecastRes] = await Promise.all([
+          fetch('/api/gcp/cost-by-service?days=30'),
+          fetch('/api/gcp/cost-by-region?days=30'),
+          fetch('/api/gcp/recommendations'),
+          fetch('/api/gcp/trends?days=30'),
+          fetch('/api/gcp/forecast?days=30')
+        ])
+
+        if (servicesRes.ok) setCostByService(await servicesRes.json())
+        if (regionsRes.ok) setCostByRegion(await regionsRes.json())
+        if (recsRes.ok) setRecommendations(await recsRes.json())
+        if (trendsRes.ok) setTrends(await trendsRes.json())
+        if (forecastRes.ok) setForecast(await forecastRes.json())
+      } catch (error) {
+        console.error('Failed to fetch GCP data:', error)
+      } finally {
+        setLoading(false)
+      }
+    }
+    fetchData()
+  }, [])
+
+  // Use real data for services or fallback to dummy
+  const displayServices = costByService?.services?.map((s: any) => ({
+    name: s.service,
+    count: 0, // Not available from API
+    cost: s.cost,
+    utilization: 0, // Not available from API
+    color: gcpServices.find(gs => gs.name.includes(s.service))?.color || "#4285F4",
+    icon: Server
+  })) || gcpServices
+
+  // Use real data for regions or fallback to dummy
+  const displayRegions = costByRegion?.regions?.map((r: any) => ({
+    id: r.region.toLowerCase().replace(/\s+/g, '-'),
+    name: r.region,
+    timezone: "UTC+0",
+    resources: 0, // Not available from API
+    cost: r.cost,
+    location: r.region
+  })) || gcpRegions
+
+  // Use real recommendations or fallback to dummy
+  const displayRecommendations = recommendations?.recommendations || gcpRecommendations
+
+  // Use real trends or fallback to dummy
+  const displayTrends = trends?.trend?.map((t: any) => ({
+    date: t.date,
+    cost: t.cost,
+    forecast: t.cost * 1.05, // Rough estimate
+    aiPrediction: t.cost * 1.04, // Rough estimate
+    optimized: t.cost * 0.85  // Rough estimate
+  })) || gcpCostTrends
+
   // Filter data based on selections
   const filteredRegions = useMemo(() => {
-    let regions = gcpRegions
+    const regions = displayRegions
     if (selectedTimezone !== "all") {
-      regions = regions.filter(r => r.timezone === selectedTimezone)
+      return regions.filter(r => r.timezone === selectedTimezone)
     }
     return regions
-  }, [selectedTimezone])
+  }, [selectedTimezone, displayRegions])
 
-  const totalCost = filteredRegions.reduce((sum, region) => sum + region.cost, 0)
+  const totalCost = costByService?.totalCost || filteredRegions.reduce((sum, region) => sum + region.cost, 0)
   const totalResources = filteredRegions.reduce((sum, region) => sum + region.resources, 0)
-  const totalSavings = gcpRecommendations.reduce((sum, rec) => sum + rec.savings, 0)
+  const totalSavings = recommendations?.summary?.totalSavings || gcpRecommendations.reduce((sum, rec) => sum + rec.savings, 0)
   const avgUtilization = Math.round(gcpServices.reduce((sum, service) => sum + service.utilization, 0) / gcpServices.length)
 
   return (
@@ -496,6 +564,15 @@ export default function GCPCloudPage() {
           className="flex items-center justify-between"
         >
           <div className="flex items-center space-x-4">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => router.push('/finops/phase1')}
+              className="flex items-center space-x-2 hover:bg-green-50"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back to Dashboard</span>
+            </Button>
             <div className="p-3 bg-gradient-to-br from-green-500 to-green-600 rounded-xl">
               <Cloud className="h-8 w-8 text-white" />
             </div>
@@ -552,7 +629,7 @@ export default function GCPCloudPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Services</SelectItem>
-                    {gcpServices.map(service => (
+                    {displayServices.map(service => (
                       <SelectItem key={service.name} value={service.name}>
                         <div className="flex items-center space-x-2">
                           <service.icon className="h-3 w-3" />
@@ -661,9 +738,9 @@ export default function GCPCloudPage() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <GCPServiceDonutChart data={gcpServices} />
+                  <GCPServiceDonutChart data={displayServices} />
                   <div className="grid grid-cols-2 gap-2 mt-4">
-                    {gcpServices.slice(0, 4).map((service, index) => (
+                    {displayServices.slice(0, 4).map((service, index) => (
                       <div key={service.name} className="flex items-center space-x-2 text-xs">
                         <div
                           className="w-3 h-3 rounded-full"
@@ -686,7 +763,7 @@ export default function GCPCloudPage() {
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-3">
-                    {filteredRegions.slice(0, 6).map((region, index) => (
+                    {displayRegions.slice(0, 6).map((region, index) => (
                       <motion.div
                         key={region.id}
                         initial={{ opacity: 0, x: -20 }}
@@ -715,7 +792,7 @@ export default function GCPCloudPage() {
           {/* Resources Tab */}
           <TabsContent value="resources" className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {gcpServices.map((service, index) => (
+              {displayServices.map((service, index) => (
                 <motion.div
                   key={service.name}
                   initial={{ opacity: 0, y: 20 }}
@@ -814,7 +891,7 @@ export default function GCPCloudPage() {
                 </CardHeader>
                 <CardContent>
                   <ResponsiveContainer width="100%" height={300}>
-                    <LineChart data={gcpCostTrends}>
+                    <LineChart data={displayTrends}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" opacity={0.5} />
                       <XAxis dataKey="date" stroke="#6B7280" fontSize={12} />
                       <YAxis stroke="#6B7280" fontSize={12} tickFormatter={(value) => `$${(value / 1000).toFixed(0)}k`} />
@@ -913,7 +990,7 @@ export default function GCPCloudPage() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
-                  {gcpRecommendations.map((rec, index) => (
+                  {displayRecommendations.map((rec, index) => (
                     <motion.div
                       key={rec.id}
                       initial={{ opacity: 0, y: 20 }}

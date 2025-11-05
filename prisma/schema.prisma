@@ -2,11 +2,13 @@
 
 generator client {
   provider = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+  extensions = [timescaledb]
 }
 
 // ============================================================================
@@ -61,6 +63,10 @@ model User {
   emailVerified Boolean   @default(false) @map("email_verified")
   lastLogin     DateTime? @map("last_login")
 
+  // Password Reset
+  resetToken       String?   @map("reset_token")
+  resetTokenExpiry DateTime? @map("reset_token_expiry")
+
   // Timestamps
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
@@ -69,6 +75,7 @@ model User {
   @@index([tenantId])
   @@index([email])
   @@index([role])
+  @@index([resetToken])
   @@map("users")
 }
 

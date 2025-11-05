@@ -1,0 +1,44 @@
+{
+  "name": "gcp-finops-mcp",
+  "version": "1.0.0",
+  "description": "GCP FinOps MCP Server - Real-time cost optimization and resource management",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "gcp-finops-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc --watch",
+    "start": "node dist/index.js",
+    "dev": "tsc && node dist/index.js"
+  },
+  "keywords": [
+    "gcp",
+    "google-cloud",
+    "finops",
+    "cost-optimization",
+    "mcp",
+    "cloud-management"
+  ],
+  "author": "CloudOptima",
+  "license": "MIT",
+  "dependencies": {
+    "@google-cloud/bigquery": "^7.3.0",
+    "@google-cloud/asset": "^5.3.0",
+    "@google-cloud/compute": "^4.7.0",
+    "@google-cloud/storage": "^7.7.0",
+    "@google-cloud/monitoring": "^4.0.0",
+    "@google-cloud/billing": "^4.3.0",
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "date-fns": "^4.1.0",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

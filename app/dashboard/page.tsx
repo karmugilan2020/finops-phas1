@@ -2,6 +2,7 @@
 
 import { UserHeader } from '@/components/UserHeader';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 export default function DashboardPage() {
@@ -176,18 +177,27 @@ export default function DashboardPage() {
         </div>
 
         {/* Data Tables */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Cost Breakdown */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Cost by Service */}
           <div className="bg-white dark:bg-gray-800 rounded-lg shadow">
-            <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
+            <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
               <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
                 Cost by Service
               </h3>
+              <button
+                onClick={loadDashboardData}
+                className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                title="Refresh data"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+              </button>
             </div>
             <div className="p-6">
               {costData?.costByService ? (
                 <div className="space-y-3">
-                  {Object.entries(costData.costByService).map(([service, cost]: [string, any]) => (
+                  {Object.entries(costData.costByService).slice(0, 8).map(([service, cost]: [string, any]) => (
                     <div key={service} className="flex items-center justify-between">
                       <span className="text-sm text-gray-600 dark:text-gray-400">{service}</span>
                       <span className="text-sm font-medium text-gray-900 dark:text-white">
@@ -202,12 +212,58 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* Recommendations */}
+          {/* Cost by Region */}
           <div className="bg-white dark:bg-gray-800 rounded-lg shadow">
             <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
               <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+                Cost by Region
+              </h3>
+            </div>
+            <div className="p-6">
+              {costData?.costByRegion ? (
+                <div className="space-y-3">
+                  {Object.entries(costData.costByRegion).slice(0, 8).map(([region, cost]: [string, any]) => (
+                    <div key={region} className="flex items-center justify-between">
+                      <span className="text-sm text-gray-600 dark:text-gray-400">{region}</span>
+                      <span className="text-sm font-medium text-gray-900 dark:text-white">
+                        ${cost.toFixed(2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-gray-500 dark:text-gray-400">No data available</p>
+              )}
+            </div>
+          </div>
+
+          {/* Recommendations */}
+          <div className="bg-white dark:bg-gray-800 rounded-lg shadow">
+            <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
                 Top Recommendations
               </h3>
+              <button
+                onClick={() => {
+                  const csvData = [['Service', 'Region', 'Resource', 'Cost']]
+                  costData?.dataPoints?.forEach((dp: any) => {
+                    csvData.push([dp.service, dp.region, dp.provider, dp.cost.toString()])
+                  })
+                  const csv = csvData.map(row => row.map(cell => `"${cell}"`).join(',')).join('\n')
+                  const blob = new Blob([csv], { type: 'text/csv' })
+                  const url = URL.createObjectURL(blob)
+                  const a = document.createElement('a')
+                  a.href = url
+                  a.download = `cost-data-${new Date().toISOString().split('T')[0]}.csv`
+                  a.click()
+                }}
+                className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                title="Export cost data"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
+              </button>
             </div>
             <div className="p-6">
               {recommendations?.recommendations?.length > 0 ? (
@@ -221,7 +277,7 @@ export default function DashboardPage() {
                         {rec.description}
                       </p>
                       <p className="text-xs text-green-600 dark:text-green-400 mt-1 font-medium">
-                        Save ${rec.savings.toFixed(2)}/month
+                        Save ${rec.savings?.toFixed(2) || '0.00'}/month
                       </p>
                     </div>
                   ))}
@@ -235,7 +291,7 @@ export default function DashboardPage() {
 
         {/* Quick Links */}
         <div className="mt-8 grid grid-cols-1 md:grid-cols-4 gap-4">
-          <a
+          <Link
             href="/finops/phase1"
             className="bg-white dark:bg-gray-800 rounded-lg shadow p-4 hover:shadow-md transition-shadow"
           >
@@ -243,8 +299,8 @@ export default function DashboardPage() {
             <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
               Detailed cloud resources view
             </p>
-          </a>
-          <a
+          </Link>
+          <Link
             href="/finops/demo"
             className="bg-white dark:bg-gray-800 rounded-lg shadow p-4 hover:shadow-md transition-shadow"
           >
@@ -252,8 +308,8 @@ export default function DashboardPage() {
             <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
               Model Context Protocol integration
             </p>
-          </a>
-          <a
+          </Link>
+          <Link
             href="/clouds/aws"
             className="bg-white dark:bg-gray-800 rounded-lg shadow p-4 hover:shadow-md transition-shadow"
           >
@@ -261,8 +317,8 @@ export default function DashboardPage() {
             <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
               AWS-specific insights
             </p>
-          </a>
-          <a
+          </Link>
+          <Link
             href="/dashboard/cfo"
             className="bg-white dark:bg-gray-800 rounded-lg shadow p-4 hover:shadow-md transition-shadow"
           >
@@ -270,7 +326,7 @@ export default function DashboardPage() {
             <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
               Executive financial view
             </p>
-          </a>
+          </Link>
         </div>
       </main>
     </div>

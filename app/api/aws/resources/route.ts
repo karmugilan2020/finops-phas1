@@ -20,6 +20,8 @@ export async function GET(request: NextRequest) {
     const resourceType = searchParams.get('resourceType');
     const state = searchParams.get('state');
     const region = searchParams.get('region');
+    const limit = parseInt(searchParams.get('limit') || '1000', 10); // Default limit of 1000
+    const offset = parseInt(searchParams.get('offset') || '0', 10);
 
     // Generate cache key
     const cacheKey = `resources:${provider || 'all'}:${resourceType || 'all'}:${state || 'all'}:${region || 'all'}`;
@@ -37,7 +39,10 @@ export async function GET(request: NextRequest) {
     if (state) whereClause.state = state;
     if (region) whereClause.region = region;
 
-    // Query database
+    // First, get the total count for summary statistics
+    const totalCount = await db.cloudResource.count({ where: whereClause });
+
+    // Then query database with pagination
     const resources = await db.cloudResource.findMany({
       where: whereClause,
       include: {
@@ -52,6 +57,8 @@ export async function GET(request: NextRequest) {
         { monthlyCost: 'desc' },
         { name: 'asc' },
       ],
+      take: Math.min(limit, 1000), // Max 1000 resources per request
+      skip: offset,
     });
 
     // Calculate summary (convert Prisma Decimal to number)
@@ -102,6 +109,12 @@ export async function GET(request: NextRequest) {
         credential: r.credential?.name,
         lastSeen: r.lastSeen,
       })),
+      pagination: {
+        total: totalCount,
+        limit,
+        offset,
+        hasMore: offset + resources.length < totalCount,
+      },
     };
 
     // Cache for 10 minutes

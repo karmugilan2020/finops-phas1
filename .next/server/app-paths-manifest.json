@@ -1,12 +1,4 @@
 {
-  "/page": "app/page.js",
-  "/login/page": "app/login/page.js",
-  "/clouds/aws/page": "app/clouds/aws/page.js",
-  "/api/auth/me/route": "app/api/auth/me/route.js",
-  "/api/aws/costs/route": "app/api/aws/costs/route.js",
-  "/api/aws/recommendations/route": "app/api/aws/recommendations/route.js",
-  "/api/aws/resources/route": "app/api/aws/resources/route.js",
-  "/finops/phase1/page": "app/finops/phase1/page.js",
-  "/settings/page": "app/settings/page.js",
-  "/api/credentials/route": "app/api/credentials/route.js"
+  "/api/collect-data/route": "app/api/collect-data/route.js",
+  "/page": "app/page.js"
 }

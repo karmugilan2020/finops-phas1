@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { UserHeader } from "@/components/UserHeader"
+import { BillingPeriodFilter, CostDisplay, type BillingPeriod, type Currency } from "@/components/BillingPeriodFilter"
 import {
   Heart,
   Sparkles,
@@ -36,10 +37,12 @@ import {
   RefreshCw,
   Download,
   Filter,
-  Search
+  Search,
+  ChevronDown
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { motion, AnimatePresence } from "framer-motion"
+import { PieChart as RechartsPI, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from "recharts"
 
 // Mock data for demonstration
 const regions = [
@@ -152,12 +155,28 @@ const vulnerabilities = [
   }
 ]
 
-const RegionCard = ({ region }: { region: typeof regions[0] }) => (
+const RegionCard = ({
+  region,
+  isExpanded,
+  onClick,
+  individualResources
+}: {
+  region: typeof regions[0]
+  isExpanded: boolean
+  onClick: () => void
+  individualResources?: any[]
+}) => (
   <motion.div
-    whileHover={{ scale: 1.02, y: -2 }}
+    whileHover={{ scale: isExpanded ? 1 : 1.02, y: isExpanded ? 0 : -2 }}
     transition={{ type: "spring", stiffness: 300 }}
   >
-    <Card className="hover:shadow-lg transition-all duration-300 cursor-pointer group">
+    <Card
+      className={cn(
+        "hover:shadow-lg transition-all duration-300 cursor-pointer group",
+        isExpanded && "ring-2 ring-blue-400 shadow-xl"
+      )}
+      onClick={onClick}
+    >
       <CardContent className="p-4">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center space-x-2">
@@ -167,7 +186,15 @@ const RegionCard = ({ region }: { region: typeof regions[0] }) => (
               <p className="text-xs text-muted-foreground">{region.id}</p>
             </div>
           </div>
-          <MapPin className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
+          <div className="flex items-center space-x-2">
+            <MapPin className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
+            <motion.div
+              animate={{ rotate: isExpanded ? 180 : 0 }}
+              transition={{ duration: 0.3 }}
+            >
+              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+            </motion.div>
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -187,34 +214,283 @@ const RegionCard = ({ region }: { region: typeof regions[0] }) => (
             />
           </div>
         </div>
+
+        {/* Expanded Details */}
+        {isExpanded && individualResources && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            className="mt-4 pt-4 border-t space-y-2"
+          >
+            <p className="text-xs font-semibold text-muted-foreground mb-2">Resources in this region:</p>
+            <div className="max-h-64 overflow-y-auto space-y-2">
+              {individualResources.map((res, idx) => (
+                <div key={idx} className="p-2 bg-muted/30 rounded text-xs space-y-1">
+                  <div className="flex justify-between items-start">
+                    <div className="flex-1">
+                      <span className="font-mono text-blue-600 font-semibold block truncate">
+                        {res.name || res.resourceId}
+                      </span>
+                      <span className="text-muted-foreground">{res.resourceType}</span>
+                    </div>
+                    <Badge variant="outline" className="text-xs shrink-0 ml-2">
+                      {res.state}
+                    </Badge>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="font-semibold text-green-600">
+                      ${res.monthlyCost?.toFixed(2) || '0.00'}/mo
+                    </span>
+                    {res.optimizationScore && (
+                      <Badge variant="secondary" className="text-xs">
+                        Score: {res.optimizationScore}%
+                      </Badge>
+                    )}
+                  </div>
+                  {res.tags && Object.keys(res.tags).length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {Object.entries(res.tags).slice(0, 2).map(([key, value]: [string, any]) => (
+                        <Badge key={key} variant="secondary" className="text-xs">
+                          {key}: {value}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground text-center pt-2">
+              Click again to collapse
+            </p>
+          </motion.div>
+        )}
       </CardContent>
     </Card>
   </motion.div>
 )
 
-const ResourceTypeCard = ({ resource }: { resource: typeof resourceTypes[0] }) => (
+const ResourceTypeCard = ({
+  resource,
+  isExpanded,
+  onClick,
+  individualResources
+}: {
+  resource: typeof resourceTypes[0]
+  isExpanded: boolean
+  onClick: () => void
+  individualResources?: any[]
+}) => (
   <motion.div
-    whileHover={{ scale: 1.05 }}
+    whileHover={{ scale: isExpanded ? 1 : 1.05 }}
     whileTap={{ scale: 0.98 }}
   >
-    <Card className="hover:shadow-lg transition-all duration-300 cursor-pointer group">
+    <Card
+      className={cn(
+        "hover:shadow-lg transition-all duration-300 cursor-pointer group",
+        isExpanded && "ring-2 ring-purple-400 shadow-xl"
+      )}
+      onClick={onClick}
+    >
       <CardContent className="p-4">
-        <div className="flex items-center space-x-3 mb-3">
-          <div className={cn("p-2 rounded-lg bg-gradient-to-br text-white group-hover:scale-110 transition-transform", resource.color)}>
-            <resource.icon className="h-4 w-4" />
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center space-x-3">
+            <div className={cn("p-2 rounded-lg bg-gradient-to-br text-white group-hover:scale-110 transition-transform", resource.color)}>
+              <resource.icon className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="font-semibold text-sm">{resource.type}</h3>
+              <p className="text-xs text-muted-foreground">{resource.count} resources</p>
+            </div>
           </div>
-          <div>
-            <h3 className="font-semibold text-sm">{resource.type}</h3>
-            <p className="text-xs text-muted-foreground">{resource.count} resources</p>
-          </div>
+          <motion.div
+            animate={{ rotate: isExpanded ? 180 : 0 }}
+            transition={{ duration: 0.3 }}
+          >
+            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+          </motion.div>
         </div>
 
-        <div className="text-right">
+        <div className="text-right mb-2">
           <div className="text-lg font-bold text-green-600">
             ${resource.cost.toLocaleString()}
           </div>
           <div className="text-xs text-muted-foreground">monthly cost</div>
         </div>
+
+        {/* Expanded Details */}
+        {isExpanded && individualResources && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            className="mt-4 pt-4 border-t space-y-2"
+          >
+            <p className="text-xs font-semibold text-muted-foreground mb-2">Individual Resources:</p>
+            <div className="max-h-64 overflow-y-auto space-y-2">
+              {individualResources.map((res, idx) => (
+                <div key={idx} className="p-2 bg-muted/30 rounded text-xs space-y-1">
+                  <div className="flex justify-between items-start">
+                    <span className="font-mono text-blue-600 font-semibold truncate flex-1 mr-2">
+                      {res.name || res.resourceId}
+                    </span>
+                    <Badge variant="outline" className="text-xs shrink-0">
+                      {res.state}
+                    </Badge>
+                  </div>
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>{res.region}</span>
+                    <span className="font-semibold text-green-600">
+                      ${res.monthlyCost?.toFixed(2) || '0.00'}
+                    </span>
+                  </div>
+                  {res.tags && Object.keys(res.tags).length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {Object.entries(res.tags).slice(0, 2).map(([key, value]: [string, any]) => (
+                        <Badge key={key} variant="secondary" className="text-xs">
+                          {key}: {value}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground text-center pt-2">
+              Click again to collapse
+            </p>
+          </motion.div>
+        )}
+      </CardContent>
+    </Card>
+  </motion.div>
+)
+
+const CloudProviderCard = ({
+  provider,
+  isExpanded,
+  onClick,
+  individualResources,
+  stats
+}: {
+  provider: 'aws' | 'azure' | 'gcp'
+  isExpanded: boolean
+  onClick: () => void
+  individualResources?: any[]
+  stats: {
+    name: string
+    resources: number
+    cost: number
+    percentage: number
+    trend: number
+    badge: string
+    color: string
+    bgColor: string
+    icon: any
+  }
+}) => (
+  <motion.div
+    whileHover={{ scale: isExpanded ? 1 : 1.02, y: isExpanded ? 0 : -2 }}
+    transition={{ type: "spring", stiffness: 300 }}
+  >
+    <Card
+      className={cn(
+        "cursor-pointer hover:shadow-lg transition-all duration-300",
+        stats.bgColor,
+        isExpanded && "ring-2 ring-purple-400 shadow-xl"
+      )}
+      onClick={onClick}
+    >
+      <CardContent className="p-6">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center space-x-3">
+            <div className={cn("p-2 rounded-lg", stats.color)}>
+              <Cloud className="h-6 w-6 text-white" />
+            </div>
+            <div>
+              <h3 className={cn("font-bold text-lg", stats.color.replace('from-', 'text-').replace(' to-', '-').split(' ')[0].replace('bg-gradient-to-br', ''))}>{stats.name}</h3>
+              <p className={cn("text-sm", stats.color.replace('from-', 'text-').replace('-500', '-600').replace(' to-', '-').split(' ')[0].replace('bg-gradient-to-br', ''))}>{stats.resources} resources</p>
+            </div>
+          </div>
+          <div className="flex items-center space-x-2">
+            <Badge className={stats.color.replace('bg-gradient-to-br from-', 'bg-').replace(' to-', '-').split(' ')[0] + ' text-white'}>{stats.badge}</Badge>
+            <motion.div
+              animate={{ rotate: isExpanded ? 180 : 0 }}
+              transition={{ duration: 0.3 }}
+            >
+              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+            </motion.div>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex justify-between items-center">
+            <span className={cn("text-sm font-medium", stats.color.replace('from-', 'text-').replace('-500', '-700').replace(' to-', '-').split(' ')[0].replace('bg-gradient-to-br', ''))}>Monthly Spend</span>
+            <span className={cn("text-xl font-bold", stats.color.replace('from-', 'text-').replace('-500', '-800').replace(' to-', '-').split(' ')[0].replace('bg-gradient-to-br', ''))}>${stats.cost.toLocaleString()}</span>
+          </div>
+          <div className={cn("text-sm", stats.color.replace('from-', 'text-').replace('-500', '-600').replace(' to-', '-').split(' ')[0].replace('bg-gradient-to-br', ''))}>{stats.percentage}% of total spend</div>
+          <div className={cn("w-full rounded-full h-2", stats.color.replace('from-', 'bg-').replace('-500', '-200').replace(' to-', '-').split(' ')[0].replace('bg-gradient-to-br', ''))}>
+            <div className={cn("h-2 rounded-full", stats.color.replace('from-', 'bg-').replace(' to-', '-').split(' ')[0].replace('bg-gradient-to-br', ''))} style={{ width: `${stats.percentage}%` }} />
+          </div>
+          <div className={cn("flex items-center space-x-2 text-xs", stats.color.replace('from-', 'text-').replace('-500', '-600').replace(' to-', '-').split(' ')[0].replace('bg-gradient-to-br', ''))}>
+            {stats.trend > 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+            <span>{stats.trend > 0 ? '+' : ''}{stats.trend}% vs last month</span>
+          </div>
+        </div>
+
+        {/* Expanded Details */}
+        {isExpanded && individualResources && individualResources.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            className="mt-4 pt-4 border-t space-y-2"
+          >
+            <p className="text-xs font-semibold text-muted-foreground mb-2">Resources in {stats.name}:</p>
+            <div className="max-h-64 overflow-y-auto space-y-2">
+              {individualResources.map((res, idx) => (
+                <div key={idx} className="p-2 bg-muted/30 rounded text-xs space-y-1">
+                  <div className="flex justify-between items-start">
+                    <div className="flex-1">
+                      <span className="font-mono text-blue-600 font-semibold block truncate">
+                        {res.name || res.resourceId}
+                      </span>
+                      <span className="text-muted-foreground">{res.resourceType}</span>
+                    </div>
+                    <Badge variant="outline" className="text-xs shrink-0 ml-2">
+                      {res.state}
+                    </Badge>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-muted-foreground">{res.region}</span>
+                    <span className="font-semibold text-green-600">
+                      ${res.monthlyCost?.toFixed(2) || '0.00'}/mo
+                    </span>
+                  </div>
+                  {res.optimizationScore && (
+                    <div>
+                      <Badge variant="secondary" className="text-xs">
+                        Optimization: {res.optimizationScore}%
+                      </Badge>
+                    </div>
+                  )}
+                  {res.tags && Object.keys(res.tags).length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {Object.entries(res.tags).slice(0, 2).map(([key, value]: [string, any]) => (
+                        <Badge key={key} variant="secondary" className="text-xs">
+                          {key}: {value}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground text-center pt-2">
+              Click again to collapse
+            </p>
+          </motion.div>
+        )}
       </CardContent>
     </Card>
   </motion.div>
@@ -355,10 +631,114 @@ const VulnerabilityCard = ({ vuln }: { vuln: typeof vulnerabilities[0] }) => {
   )
 }
 
+// Donut Chart Component for Cost Breakdown
+const CostDonutChart = ({ data }: { data: { name: string; value: number; color: string }[] }) => {
+  // Vibrant color palette for better visibility
+  const VIBRANT_COLORS = [
+    '#FF6B6B', // Bright Red
+    '#4ECDC4', // Turquoise
+    '#45B7D1', // Sky Blue
+    '#FFA07A', // Light Salmon
+    '#98D8C8', // Mint
+    '#F7DC6F', // Yellow
+    '#BB8FCE', // Purple
+    '#85C1E2', // Light Blue
+    '#F8B739', // Orange
+    '#52B788', // Green
+    '#EF476F', // Pink
+    '#06FFA5'  // Neon Green
+  ]
+
+  const CustomTooltip = ({ active, payload }: any) => {
+    if (active && payload && payload.length) {
+      const data = payload[0]
+      const percentage = ((data.value / payload[0].payload.total) * 100).toFixed(1)
+      return (
+        <div className="bg-white/95 backdrop-blur-sm border-2 rounded-lg p-4 shadow-xl" style={{ borderColor: data.payload.color }}>
+          <p className="font-bold text-lg mb-1" style={{ color: data.payload.color }}>{data.name}</p>
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-gray-700">
+              Cost: <span className="text-green-600">${data.value.toLocaleString()}</span>
+            </p>
+            <p className="text-sm font-semibold text-gray-700">
+              Share: <span style={{ color: data.payload.color }}>{percentage}%</span>
+            </p>
+          </div>
+        </div>
+      )
+    }
+    return null
+  }
+
+  // Add total to each data item for percentage calculation
+  const total = data.reduce((sum, item) => sum + item.value, 0)
+  const enhancedData = data.map((item, index) => ({
+    ...item,
+    color: item.color || VIBRANT_COLORS[index % VIBRANT_COLORS.length],
+    total
+  }))
+
+  const renderCustomLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, percent, name }: any) => {
+    const RADIAN = Math.PI / 180
+    const radius = innerRadius + (outerRadius - innerRadius) * 0.5
+    const x = cx + radius * Math.cos(-midAngle * RADIAN)
+    const y = cy + radius * Math.sin(-midAngle * RADIAN)
+
+    // Only show label if percentage is >= 5%
+    if (percent < 0.05) return null
+
+    return (
+      <text
+        x={x}
+        y={y}
+        fill="white"
+        textAnchor={x > cx ? 'start' : 'end'}
+        dominantBaseline="central"
+        className="font-bold text-xs"
+        style={{ textShadow: '1px 1px 2px rgba(0,0,0,0.8)' }}
+      >
+        {`${(percent * 100).toFixed(0)}%`}
+      </text>
+    )
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height={320}>
+      <RechartsPI>
+        <Pie
+          data={enhancedData}
+          cx="50%"
+          cy="50%"
+          innerRadius={70}
+          outerRadius={110}
+          paddingAngle={3}
+          dataKey="value"
+          label={renderCustomLabel}
+          labelLine={false}
+        >
+          {enhancedData.map((entry, index) => (
+            <Cell
+              key={`cell-${index}`}
+              fill={entry.color}
+              stroke="white"
+              strokeWidth={2}
+            />
+          ))}
+        </Pie>
+        <Tooltip content={<CustomTooltip />} />
+      </RechartsPI>
+    </ResponsiveContainer>
+  )
+}
+
 export default function Phase1Dashboard() {
   const router = useRouter()
   const [selectedRegion, setSelectedRegion] = useState("all")
   const [selectedService, setSelectedService] = useState("all")
+
+  // Expansion state for resource cards
+  const [expandedResourceType, setExpandedResourceType] = useState<string | null>(null)
+  const [expandedRegion, setExpandedRegion] = useState<string | null>(null)
 
   // Data state
   const [loading, setLoading] = useState(true)
@@ -366,6 +746,13 @@ export default function Phase1Dashboard() {
   const [allResourcesData, setAllResourcesData] = useState<any>(null)
   const [allCostsData, setAllCostsData] = useState<any>(null)
   const [allRecommendationsData, setAllRecommendationsData] = useState<any>(null)
+  const [refreshing, setRefreshing] = useState(false)
+
+  // Billing period and currency state
+  const [billingPeriod, setBillingPeriod] = useState<BillingPeriod>('current_month')
+  const [currency, setCurrency] = useState<Currency>('USD')
+  const [customStartDate, setCustomStartDate] = useState<string | undefined>()
+  const [customEndDate, setCustomEndDate] = useState<string | undefined>()
 
   // Authentication check
   useEffect(() => {
@@ -383,42 +770,93 @@ export default function Phase1Dashboard() {
     checkAuth()
   }, [])
 
-  // Fetch data from all cloud providers
-  useEffect(() => {
-    const fetchAllData = async () => {
-      try {
-        setLoading(true)
-        setError(null)
+  // Function to fetch all data
+  const fetchAllData = async (period?: BillingPeriod, curr?: Currency, startDate?: string, endDate?: string) => {
+    try {
+      setLoading(true)
+      setError(null)
 
-        // Fetch data for all providers
-        const [resourcesRes, costsRes, recommendationsRes] = await Promise.all([
-          fetch('/api/aws/resources'), // Gets all resources across all providers
-          fetch('/api/aws/costs'), // Gets all costs across all providers
-          fetch('/api/aws/recommendations') // Gets all recommendations
-        ])
+      // Build query parameters for costs API
+      const costParams = new URLSearchParams()
+      if (period) costParams.append('view', period)
+      if (curr) costParams.append('currency', curr)
+      if (startDate) costParams.append('startDate', startDate)
+      if (endDate) costParams.append('endDate', endDate)
 
-        if (!resourcesRes.ok || !costsRes.ok || !recommendationsRes.ok) {
-          throw new Error('Failed to fetch multi-cloud data')
-        }
+      // Fetch data for all providers
+      const [resourcesRes, costsRes, recommendationsRes] = await Promise.all([
+        fetch('/api/aws/resources'), // Gets all resources across all providers
+        fetch(`/api/aws/costs?${costParams.toString()}`), // Gets all costs with billing period and currency
+        fetch('/api/aws/recommendations') // Gets all recommendations
+      ])
 
-        const [resources, costs, recommendations] = await Promise.all([
-          resourcesRes.json(),
-          costsRes.json(),
-          recommendationsRes.json()
-        ])
-
-        setAllResourcesData(resources)
-        setAllCostsData(costs)
-        setAllRecommendationsData(recommendations)
-      } catch (err: any) {
-        console.error('Error fetching multi-cloud data:', err)
-        setError(err.message || 'Failed to load data')
-      } finally {
-        setLoading(false)
+      if (!resourcesRes.ok || !costsRes.ok || !recommendationsRes.ok) {
+        throw new Error('Failed to fetch multi-cloud data')
       }
-    }
 
-    fetchAllData()
+      const [resources, costs, recommendations] = await Promise.all([
+        resourcesRes.json(),
+        costsRes.json(),
+        recommendationsRes.json()
+      ])
+
+      setAllResourcesData(resources)
+      setAllCostsData(costs)
+      setAllRecommendationsData(recommendations)
+    } catch (err: any) {
+      console.error('Error fetching multi-cloud data:', err)
+      setError(err.message || 'Failed to load data')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Function to trigger data collection for all credentials
+  const handleRefreshData = async () => {
+    try {
+      setRefreshing(true)
+
+      // Get all credentials
+      const credsRes = await fetch('/api/credentials')
+      if (!credsRes.ok) throw new Error('Failed to fetch credentials')
+
+      const { credentials } = await credsRes.json()
+
+      if (!credentials || credentials.length === 0) {
+        alert('No credentials found. Please add cloud credentials first.')
+        return
+      }
+
+      // Trigger data collection for each credential
+      const collectionPromises = credentials.map((cred: any) =>
+        fetch('/api/collect-data', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credentialId: cred.id })
+        })
+      )
+
+      await Promise.all(collectionPromises)
+
+      // Wait a bit for data to be collected
+      alert('Data collection started! Please wait 30-60 seconds for the collection to complete, then the page will refresh.')
+
+      // Refresh after delay
+      setTimeout(() => {
+        fetchAllData(billingPeriod, currency, customStartDate, customEndDate)
+        setRefreshing(false)
+      }, 30000) // 30 seconds delay
+
+    } catch (err: any) {
+      console.error('Error refreshing data:', err)
+      alert('Failed to refresh data: ' + err.message)
+      setRefreshing(false)
+    }
+  }
+
+  // Fetch data from all cloud providers on mount
+  useEffect(() => {
+    fetchAllData(billingPeriod, currency, customStartDate, customEndDate)
   }, [])
 
   // Calculate real billing data
@@ -440,6 +878,280 @@ export default function Phase1Dashboard() {
     // For now, return mock vulnerabilities since we don't have security data yet
     return vulnerabilities.length
   }, [])
+
+  // Transform real data for UI components
+  const realRegions = useMemo(() => {
+    if (!allResourcesData?.summary?.byRegion) return []
+
+    const regionEmojis: Record<string, string> = {
+      'us-east-1': '🇺🇸',
+      'us-east-2': '🇺🇸',
+      'us-west-1': '🇺🇸',
+      'us-west-2': '🇺🇸',
+      'eu-west-1': '🇪🇺',
+      'eu-west-2': '🇪🇺',
+      'eu-west-3': '🇪🇺',
+      'eu-central-1': '🇪🇺',
+      'ap-southeast-1': '🇸🇬',
+      'ap-southeast-2': '🇦🇺',
+      'ap-northeast-1': '🇯🇵',
+      'ap-northeast-2': '🇰🇷',
+      'ap-south-1': '🇮🇳',
+      'sa-east-1': '🇧🇷',
+      'ca-central-1': '🇨🇦',
+    }
+
+    return Object.entries(allResourcesData.summary.byRegion).map(([regionId, data]: [string, any]) => ({
+      id: regionId,
+      name: regionId,
+      flag: regionEmojis[regionId] || '🌍',
+      resources: data.count,
+      cost: Math.round(data.cost)
+    })).sort((a, b) => b.cost - a.cost)
+  }, [allResourcesData])
+
+  const realResourceTypes = useMemo(() => {
+    if (!allResourcesData?.summary?.byType) return []
+
+    const typeIcons: Record<string, any> = {
+      'EC2': Server,
+      'EBS': HardDrive,
+      'S3': Database,
+      'RDS': Database,
+      'Lambda': Zap,
+      'VPC': Network,
+      'ELB': Network,
+      'CloudFront': Globe,
+      'Route53': Globe,
+    }
+
+    // Vibrant gradient colors - NO GRAY!
+    const VIBRANT_GRADIENTS = [
+      'from-red-400 to-red-600',        // Bright Red
+      'from-cyan-400 to-cyan-600',      // Turquoise
+      'from-sky-400 to-sky-600',        // Sky Blue
+      'from-orange-400 to-orange-600',  // Light Orange
+      'from-purple-400 to-purple-600',  // Purple
+      'from-amber-400 to-amber-600',    // Amber
+      'from-pink-400 to-pink-600',      // Pink
+      'from-green-400 to-green-600',    // Green
+      'from-yellow-400 to-yellow-600',  // Yellow
+      'from-blue-400 to-blue-600',      // Blue
+      'from-teal-400 to-teal-600',      // Teal
+      'from-lime-400 to-lime-600',      // Lime
+    ]
+
+    const typeColors: Record<string, string> = {
+      'EC2': 'from-red-400 to-red-600',          // Bright Red
+      'EBS': 'from-cyan-400 to-cyan-600',        // Turquoise
+      'EBS Snapshots': 'from-sky-400 to-sky-600', // Sky Blue
+      'EBS Snapshot': 'from-sky-400 to-sky-600',  // Sky Blue
+      'Security Groups': 'from-teal-400 to-teal-600', // Teal
+      'Security Group': 'from-teal-400 to-teal-600',  // Teal
+      'S3': 'from-purple-400 to-purple-600',     // Purple
+      'RDS': 'from-amber-400 to-amber-600',      // Amber
+      'Lambda': 'from-pink-400 to-pink-600',     // Pink
+      'VPC': 'from-green-400 to-green-600',      // Green
+      'Elastic IPs': 'from-yellow-400 to-yellow-600', // Yellow
+      'Elastic IP': 'from-yellow-400 to-yellow-600',  // Yellow
+      'CloudFront': 'from-blue-400 to-blue-600', // Blue
+      'ELB': 'from-orange-400 to-orange-600',    // Orange
+      'Route53': 'from-lime-400 to-lime-600',    // Lime
+      'NAT Gateway': 'from-red-400 to-red-600',  // Bright Red
+      'NAT Gateways': 'from-red-400 to-red-600', // Bright Red
+      'Load Balancer': 'from-orange-400 to-orange-600', // Orange
+      'CloudWatch': 'from-sky-400 to-sky-600',   // Sky Blue
+      'DynamoDB': 'from-pink-400 to-pink-600',   // Pink
+      'SQS': 'from-cyan-400 to-cyan-600',        // Turquoise
+      'SNS': 'from-amber-400 to-amber-600',      // Amber
+    }
+
+    return Object.entries(allResourcesData.summary.byType).map(([type, data]: [string, any], index: number) => ({
+      type,
+      count: data.count,
+      cost: Math.round(data.cost),
+      icon: typeIcons[type] || Server,
+      // Use predefined color if available, otherwise use vibrant gradient from array
+      color: typeColors[type] || VIBRANT_GRADIENTS[index % VIBRANT_GRADIENTS.length]
+    })).sort((a, b) => b.cost - a.cost)
+  }, [allResourcesData])
+
+  const realRecommendations = useMemo(() => {
+    if (!allRecommendationsData?.recommendations) return []
+
+    return allRecommendationsData.recommendations.map((rec: any) => ({
+      id: rec.id,
+      type: rec.type,
+      service: rec.service,
+      resource: rec.resource?.id || rec.resource?.name || 'N/A',
+      title: rec.title,
+      description: rec.description,
+      currentCost: rec.currentCost,
+      projectedCost: rec.projectedCost,
+      savings: rec.savings,
+      impact: rec.impact,
+      effort: rec.effort,
+      region: rec.resource?.region || 'N/A',
+      confidence: rec.confidence,
+      vulnerabilities: 0 // TODO: Link to security findings
+    }))
+  }, [allRecommendationsData])
+
+  // Cost breakdown for donut chart - use resource types if cost data is not available
+  const costChartData = useMemo(() => {
+    console.log('🔍 Building costChartData...', {
+      hasCostData: !!allCostsData?.costByService,
+      costDataKeys: allCostsData?.costByService ? Object.keys(allCostsData.costByService) : [],
+      realResourceTypesLength: realResourceTypes.length,
+      realResourceTypes: realResourceTypes
+    })
+
+    // Vibrant color palette matching the donut chart - EXPANDED LIST
+    const VIBRANT_COLORS = [
+      '#FF6B6B', // Bright Red
+      '#4ECDC4', // Turquoise
+      '#45B7D1', // Sky Blue
+      '#FFA07A', // Light Salmon
+      '#BB8FCE', // Purple
+      '#F8B739', // Orange
+      '#EF476F', // Pink
+      '#52B788', // Green
+      '#F7DC6F', // Yellow
+      '#85C1E2', // Light Blue
+      '#98D8C8', // Mint
+      '#06FFA5'  // Neon Green
+    ]
+
+    const colors: Record<string, string> = {
+      'EC2': '#FF6B6B',           // Bright Red
+      'EBS': '#4ECDC4',           // Turquoise
+      'EBS Snapshots': '#45B7D1', // Sky Blue
+      'EBS Snapshot': '#45B7D1',  // Sky Blue
+      'Security Groups': '#98D8C8',// Mint
+      'Security Group': '#98D8C8', // Mint
+      'S3': '#BB8FCE',            // Purple
+      'RDS': '#F8B739',           // Orange
+      'Lambda': '#EF476F',        // Pink
+      'VPC': '#52B788',           // Green
+      'Elastic IPs': '#F7DC6F',   // Yellow
+      'Elastic IP': '#F7DC6F',    // Yellow
+      'CloudFront': '#85C1E2',    // Light Blue
+      'ELB': '#FFA07A',           // Light Salmon
+      'Route53': '#06FFA5',       // Neon Green
+      'NAT Gateway': '#FF6B6B',   // Bright Red
+      'NAT Gateways': '#FF6B6B',  // Bright Red
+      'Load Balancer': '#FFA07A', // Light Salmon
+      'CloudWatch': '#45B7D1',    // Sky Blue
+      'DynamoDB': '#EF476F',      // Pink
+      'SQS': '#4ECDC4',           // Turquoise
+      'SNS': '#F8B739',           // Orange
+    }
+
+    // Try to use cost data first
+    if (allCostsData?.costByService && Object.keys(allCostsData.costByService).length > 0) {
+      const hasCosts = Object.values(allCostsData.costByService).some((v: any) => v > 0)
+
+      if (hasCosts) {
+        const result = Object.entries(allCostsData.costByService)
+          .map(([name, value]: [string, any], index: number) => ({
+            name,
+            value: Math.max(Math.round(value), 1), // Ensure at least 1 for visualization
+            // Use predefined color if available, otherwise use vibrant color from array
+            color: colors[name] || VIBRANT_COLORS[index % VIBRANT_COLORS.length]
+          }))
+          .filter(item => item.value > 0)
+          .sort((a, b) => b.value - a.value)
+          .slice(0, 6)
+        console.log('✅ Using cost data:', result)
+        return result
+      }
+    }
+
+    // Fallback to resource count if no cost data
+    if (realResourceTypes.length > 0) {
+      const result = realResourceTypes.slice(0, 6).map((resource, index) => ({
+        name: resource.type,
+        value: resource.count > 0 ? resource.count : 1, // Use count, minimum 1
+        // Use predefined color if available, otherwise use vibrant color from array
+        color: colors[resource.type] || VIBRANT_COLORS[index % VIBRANT_COLORS.length]
+      }))
+      console.log('✅ Using resource counts as fallback:', result)
+      return result
+    }
+
+    console.log('⚠️ No data available for chart')
+    return []
+  }, [allCostsData, realResourceTypes])
+
+  // Filtered data based on selected region and service
+  const filteredRecommendations = useMemo(() => {
+    let filtered = realRecommendations
+
+    if (selectedRegion !== 'all') {
+      filtered = filtered.filter(r => r.region === selectedRegion)
+    }
+
+    if (selectedService !== 'all') {
+      filtered = filtered.filter(r => r.service === selectedService)
+    }
+
+    return filtered
+  }, [realRecommendations, selectedRegion, selectedService])
+
+  // Cloud provider statistics from real data
+  const cloudProviderStats = useMemo(() => {
+    const totalCost = realBillingData.current
+    const resources = allResourcesData?.resources || []
+
+    // Group resources by provider
+    const byProvider = resources.reduce((acc: any, resource: any) => {
+      const provider = resource.provider.toLowerCase()
+      if (!acc[provider]) {
+        acc[provider] = { resources: [], cost: 0 }
+      }
+      acc[provider].resources.push(resource)
+      acc[provider].cost += resource.monthlyCost ? parseFloat(resource.monthlyCost.toString()) : 0
+      return acc
+    }, {})
+
+    const aws = {
+      name: 'AWS',
+      resources: byProvider.aws?.resources.length || 0,
+      cost: Math.round(byProvider.aws?.cost || 0),
+      percentage: totalCost > 0 ? Math.round((byProvider.aws?.cost || 0) / totalCost * 100) : 0,
+      trend: -3, // TODO: Calculate from historical data
+      badge: 'Primary',
+      color: 'bg-gradient-to-br from-orange-500 to-orange-600',
+      bgColor: 'border-orange-200 bg-gradient-to-br from-orange-50 to-orange-100',
+      icon: Cloud
+    }
+
+    const azure = {
+      name: 'Azure',
+      resources: byProvider.azure?.resources.length || 0,
+      cost: Math.round(byProvider.azure?.cost || 0),
+      percentage: totalCost > 0 ? Math.round((byProvider.azure?.cost || 0) / totalCost * 100) : 0,
+      trend: 5, // TODO: Calculate from historical data
+      badge: 'Secondary',
+      color: 'bg-gradient-to-br from-blue-500 to-blue-600',
+      bgColor: 'border-blue-200 bg-gradient-to-br from-blue-50 to-blue-100',
+      icon: Cloud
+    }
+
+    const gcp = {
+      name: 'Google Cloud',
+      resources: byProvider.gcp?.resources.length || 0,
+      cost: Math.round(byProvider.gcp?.cost || 0),
+      percentage: totalCost > 0 ? Math.round((byProvider.gcp?.cost || 0) / totalCost * 100) : 0,
+      trend: 8, // TODO: Calculate from historical data
+      badge: 'AI/ML Focus',
+      color: 'bg-gradient-to-br from-green-500 to-green-600',
+      bgColor: 'border-green-200 bg-gradient-to-br from-green-50 to-green-100',
+      icon: Cloud
+    }
+
+    return { aws, azure, gcp, byProvider }
+  }, [allResourcesData, realBillingData])
 
   // Loading state
   if (loading) {
@@ -525,6 +1237,36 @@ export default function Phase1Dashboard() {
         {/* User Header */}
         <UserHeader />
 
+        {/* Billing Period & Currency Filter */}
+        <BillingPeriodFilter
+          currentPeriod={billingPeriod}
+          currentCurrency={currency}
+          onPeriodChange={(period, startDate, endDate) => {
+            setBillingPeriod(period)
+            if (startDate && endDate) {
+              const start = startDate.toISOString().split('T')[0]
+              const end = endDate.toISOString().split('T')[0]
+              setCustomStartDate(start)
+              setCustomEndDate(end)
+              fetchAllData(period, currency, start, end)
+            } else {
+              setCustomStartDate(undefined)
+              setCustomEndDate(undefined)
+              fetchAllData(period, currency)
+            }
+          }}
+          onCurrencyChange={(curr) => {
+            setCurrency(curr)
+            fetchAllData(billingPeriod, curr, customStartDate, customEndDate)
+          }}
+          onRefresh={() => fetchAllData(billingPeriod, currency, customStartDate, customEndDate)}
+          onExport={() => {
+            // TODO: Implement CSV export functionality
+            alert('Export functionality coming soon!')
+          }}
+          loading={loading || refreshing}
+        />
+
         {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: -20 }}
@@ -544,9 +1286,14 @@ export default function Phase1Dashboard() {
           </div>
 
           <div className="flex items-center space-x-3">
-            <Button variant="outline" size="sm">
-              <RefreshCw className="h-4 w-4 mr-2" />
-              Refresh
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRefreshData}
+              disabled={refreshing}
+            >
+              <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
+              {refreshing ? 'Collecting Data...' : 'Refresh Data'}
             </Button>
             <Button variant="outline" size="sm">
               <Download className="h-4 w-4 mr-2" />
@@ -669,24 +1416,24 @@ export default function Phase1Dashboard() {
                           </div>
                           <div>
                             <h3 className="font-bold text-lg text-orange-800">AWS</h3>
-                            <p className="text-sm text-orange-600">847 resources</p>
+                            <p className="text-sm text-orange-600">{cloudProviderStats.aws.resources} resources</p>
                           </div>
                         </div>
-                        <Badge className="bg-orange-500 text-white">Primary</Badge>
+                        <Badge className="bg-orange-500 text-white">{cloudProviderStats.aws.badge}</Badge>
                       </div>
 
                       <div className="space-y-3">
                         <div className="flex justify-between items-center">
                           <span className="text-sm font-medium text-orange-700">Monthly Spend</span>
-                          <span className="text-xl font-bold text-orange-800">$28,450</span>
+                          <span className="text-xl font-bold text-orange-800">${cloudProviderStats.aws.cost.toLocaleString()}</span>
                         </div>
-                        <div className="text-sm text-orange-600">60% of total spend</div>
+                        <div className="text-sm text-orange-600">{cloudProviderStats.aws.percentage}% of total spend</div>
                         <div className="w-full bg-orange-200 rounded-full h-2">
-                          <div className="bg-orange-500 h-2 rounded-full w-3/5" />
+                          <div className="bg-orange-500 h-2 rounded-full" style={{ width: `${cloudProviderStats.aws.percentage}%` }} />
                         </div>
                         <div className="flex items-center space-x-2 text-xs text-orange-600">
-                          <TrendingDown className="h-3 w-3" />
-                          <span>-3% vs last month</span>
+                          {cloudProviderStats.aws.trend < 0 ? <TrendingDown className="h-3 w-3" /> : <TrendingUp className="h-3 w-3" />}
+                          <span>{cloudProviderStats.aws.trend > 0 ? '+' : ''}{cloudProviderStats.aws.trend}% vs last month</span>
                         </div>
                       </div>
                     </CardContent>
@@ -710,24 +1457,24 @@ export default function Phase1Dashboard() {
                           </div>
                           <div>
                             <h3 className="font-bold text-lg text-blue-800">Azure</h3>
-                            <p className="text-sm text-blue-600">312 resources</p>
+                            <p className="text-sm text-blue-600">{cloudProviderStats.azure.resources} resources</p>
                           </div>
                         </div>
-                        <Badge className="bg-blue-500 text-white">Secondary</Badge>
+                        <Badge className="bg-blue-500 text-white">{cloudProviderStats.azure.badge}</Badge>
                       </div>
 
                       <div className="space-y-3">
                         <div className="flex justify-between items-center">
                           <span className="text-sm font-medium text-blue-700">Monthly Spend</span>
-                          <span className="text-xl font-bold text-blue-800">$12,890</span>
+                          <span className="text-xl font-bold text-blue-800">${cloudProviderStats.azure.cost.toLocaleString()}</span>
                         </div>
-                        <div className="text-sm text-blue-600">27% of total spend</div>
+                        <div className="text-sm text-blue-600">{cloudProviderStats.azure.percentage}% of total spend</div>
                         <div className="w-full bg-blue-200 rounded-full h-2">
-                          <div className="bg-blue-500 h-2 rounded-full" style={{ width: '27%' }} />
+                          <div className="bg-blue-500 h-2 rounded-full" style={{ width: `${cloudProviderStats.azure.percentage}%` }} />
                         </div>
                         <div className="flex items-center space-x-2 text-xs text-blue-600">
-                          <TrendingUp className="h-3 w-3" />
-                          <span>+5% vs last month</span>
+                          {cloudProviderStats.azure.trend < 0 ? <TrendingDown className="h-3 w-3" /> : <TrendingUp className="h-3 w-3" />}
+                          <span>{cloudProviderStats.azure.trend > 0 ? '+' : ''}{cloudProviderStats.azure.trend}% vs last month</span>
                         </div>
                       </div>
                     </CardContent>
@@ -751,24 +1498,24 @@ export default function Phase1Dashboard() {
                           </div>
                           <div>
                             <h3 className="font-bold text-lg text-green-800">Google Cloud</h3>
-                            <p className="text-sm text-green-600">188 resources</p>
+                            <p className="text-sm text-green-600">{cloudProviderStats.gcp.resources} resources</p>
                           </div>
                         </div>
-                        <Badge className="bg-green-500 text-white">AI/ML Focus</Badge>
+                        <Badge className="bg-green-500 text-white">{cloudProviderStats.gcp.badge}</Badge>
                       </div>
 
                       <div className="space-y-3">
                         <div className="flex justify-between items-center">
                           <span className="text-sm font-medium text-green-700">Monthly Spend</span>
-                          <span className="text-xl font-bold text-green-800">$6,492</span>
+                          <span className="text-xl font-bold text-green-800">${cloudProviderStats.gcp.cost.toLocaleString()}</span>
                         </div>
-                        <div className="text-sm text-green-600">13% of total spend</div>
+                        <div className="text-sm text-green-600">{cloudProviderStats.gcp.percentage}% of total spend</div>
                         <div className="w-full bg-green-200 rounded-full h-2">
-                          <div className="bg-green-500 h-2 rounded-full" style={{ width: '13%' }} />
+                          <div className="bg-green-500 h-2 rounded-full" style={{ width: `${cloudProviderStats.gcp.percentage}%` }} />
                         </div>
                         <div className="flex items-center space-x-2 text-xs text-green-600">
-                          <TrendingUp className="h-3 w-3" />
-                          <span>+8% vs last month</span>
+                          {cloudProviderStats.gcp.trend < 0 ? <TrendingDown className="h-3 w-3" /> : <TrendingUp className="h-3 w-3" />}
+                          <span>{cloudProviderStats.gcp.trend > 0 ? '+' : ''}{cloudProviderStats.gcp.trend}% vs last month</span>
                         </div>
                       </div>
                     </CardContent>
@@ -782,6 +1529,174 @@ export default function Phase1Dashboard() {
                   <span className="text-sm text-purple-800">
                     Click any cloud provider to explore detailed resources and recommendations
                   </span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+
+        {/* Overview Section with Donut Chart */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.4 }}
+        >
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center space-x-2">
+                <BarChart3 className="h-5 w-5 text-purple-600" />
+                <span>Cost Overview & Analytics 📊</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Donut Chart - Cost Breakdown */}
+                <Card className="border-2 border-purple-100">
+                  <CardHeader>
+                    <CardTitle className="text-lg flex items-center space-x-2">
+                      <PieChart className="h-5 w-5 text-purple-600" />
+                      <span>Cost Distribution by Service</span>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    {costChartData.length > 0 ? (
+                      <>
+                        <CostDonutChart data={costChartData} />
+                        {realBillingData.current === 0 && (
+                          <div className="mt-3 p-2 bg-blue-50 rounded-lg border border-blue-200">
+                            <p className="text-xs text-blue-700 text-center">
+                              Showing resource distribution (costs are $0)
+                            </p>
+                          </div>
+                        )}
+                        <div className="mt-4 grid grid-cols-2 gap-3">
+                          {costChartData.map((service, index) => (
+                            <div
+                              key={service.name}
+                              className="flex items-center space-x-2 text-sm p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer group"
+                              style={{ borderLeft: `3px solid ${service.color}` }}
+                            >
+                              <div
+                                className="w-4 h-4 rounded-full flex-shrink-0 ring-2 ring-white dark:ring-gray-900 shadow-sm"
+                                style={{ backgroundColor: service.color }}
+                              />
+                              <div className="flex-1 min-w-0">
+                                <span className="truncate block font-medium group-hover:text-gray-900 dark:group-hover:text-white">
+                                  {service.name}
+                                </span>
+                                <span className="font-bold text-green-600 dark:text-green-400 text-xs">
+                                  {realBillingData.current > 0 ? `$${service.value.toLocaleString()}` : `${service.value} resources`}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="mt-4 p-3 bg-gradient-to-r from-purple-50 to-pink-50 rounded-lg border border-purple-200">
+                          <div className="text-center">
+                            <p className="text-sm text-purple-700 font-medium">
+                              {realBillingData.current > 0 ? 'Total Monthly Cost' : 'Total Resources'}
+                            </p>
+                            <p className="text-2xl font-bold text-purple-900">
+                              {realBillingData.current > 0
+                                ? `$${realBillingData.current.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+                                : allResourcesData?.summary?.totalResources || 0}
+                            </p>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="text-center py-12 text-muted-foreground">
+                        <PieChart className="h-12 w-12 mx-auto mb-3 opacity-50" />
+                        <p>No data available</p>
+                        <p className="text-sm mt-2">Connect cloud accounts and run data collection</p>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* Top Spending Resources */}
+                <Card className="border-2 border-green-100">
+                  <CardHeader>
+                    <CardTitle className="text-lg flex items-center space-x-2">
+                      <TrendingUp className="h-5 w-5 text-green-600" />
+                      <span>Top Spending Resources</span>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    {realResourceTypes.length > 0 ? (
+                      <div className="space-y-3">
+                        {realResourceTypes.slice(0, 5).map((resource, index) => (
+                          <div key={resource.type} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg hover:bg-muted/50 transition-colors">
+                            <div className="flex items-center space-x-3 flex-1">
+                              <div className={cn("p-2 rounded-lg bg-gradient-to-br text-white", resource.color)}>
+                                <resource.icon className="h-4 w-4" />
+                              </div>
+                              <div className="flex-1">
+                                <p className="font-semibold text-sm">{resource.type}</p>
+                                <p className="text-xs text-muted-foreground">{resource.count} resources</p>
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <p className="font-bold text-green-600">${resource.cost.toLocaleString()}</p>
+                              <p className="text-xs text-muted-foreground">per month</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-center py-12 text-muted-foreground">
+                        <Server className="h-12 w-12 mx-auto mb-3 opacity-50" />
+                        <p>No resource data available</p>
+                      </div>
+                    )}
+
+                    {realResourceTypes.length > 5 && (
+                      <div className="mt-4 text-center">
+                        <Badge variant="outline" className="text-xs">
+                          +{realResourceTypes.length - 5} more resource types
+                        </Badge>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* Quick Stats Bar */}
+              <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="p-4 bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg border border-blue-200">
+                  <div className="flex items-center space-x-2 mb-2">
+                    <Globe className="h-4 w-4 text-blue-600" />
+                    <p className="text-xs font-medium text-blue-700">Regions</p>
+                  </div>
+                  <p className="text-2xl font-bold text-blue-900">{realRegions.length}</p>
+                </div>
+
+                <div className="p-4 bg-gradient-to-br from-green-50 to-green-100 rounded-lg border border-green-200">
+                  <div className="flex items-center space-x-2 mb-2">
+                    <Server className="h-4 w-4 text-green-600" />
+                    <p className="text-xs font-medium text-green-700">Services</p>
+                  </div>
+                  <p className="text-2xl font-bold text-green-900">{realResourceTypes.length}</p>
+                </div>
+
+                <div className="p-4 bg-gradient-to-br from-purple-50 to-purple-100 rounded-lg border border-purple-200">
+                  <div className="flex items-center space-x-2 mb-2">
+                    <Target className="h-4 w-4 text-purple-600" />
+                    <p className="text-xs font-medium text-purple-700">Recommendations</p>
+                  </div>
+                  <p className="text-2xl font-bold text-purple-900">{realRecommendations.length}</p>
+                </div>
+
+                <div className="p-4 bg-gradient-to-br from-orange-50 to-orange-100 rounded-lg border border-orange-200">
+                  <div className="flex items-center space-x-2 mb-2">
+                    <DollarSign className="h-4 w-4 text-orange-600" />
+                    <p className="text-xs font-medium text-orange-700">Avg Cost/Resource</p>
+                  </div>
+                  <p className="text-2xl font-bold text-orange-900">
+                    ${allResourcesData?.summary?.totalResources > 0
+                      ? Math.round(realBillingData.current / allResourcesData.summary.totalResources)
+                      : 0}
+                  </p>
                 </div>
               </div>
             </CardContent>
@@ -812,18 +1727,34 @@ export default function Phase1Dashboard() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {regions.map((region, index) => (
-                        <motion.div
-                          key={region.id}
-                          initial={{ opacity: 0, y: 20 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: index * 0.1 }}
-                        >
-                          <RegionCard region={region} />
-                        </motion.div>
-                      ))}
-                    </div>
+                    {realRegions.length > 0 ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {realRegions.map((region, index) => {
+                          const regionResources = allResourcesData?.resources?.filter(
+                            (res: any) => res.region === region.id
+                          ) || []
+                          return (
+                            <motion.div
+                              key={region.id}
+                              initial={{ opacity: 0, y: 20 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ delay: index * 0.1 }}
+                            >
+                              <RegionCard
+                                region={region}
+                                isExpanded={expandedRegion === region.id}
+                                onClick={() => setExpandedRegion(expandedRegion === region.id ? null : region.id)}
+                                individualResources={regionResources}
+                              />
+                            </motion.div>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <div className="text-center py-8 text-muted-foreground">
+                        No regional data available
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               </div>
@@ -838,18 +1769,34 @@ export default function Phase1Dashboard() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <div className="space-y-3">
-                      {resourceTypes.map((resource, index) => (
-                        <motion.div
-                          key={resource.type}
-                          initial={{ opacity: 0, x: 20 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          transition={{ delay: index * 0.1 }}
-                        >
-                          <ResourceTypeCard resource={resource} />
-                        </motion.div>
-                      ))}
-                    </div>
+                    {realResourceTypes.length > 0 ? (
+                      <div className="space-y-3">
+                        {realResourceTypes.slice(0, 6).map((resource, index) => {
+                          const typeResources = allResourcesData?.resources?.filter(
+                            (res: any) => res.resourceType === resource.type
+                          ) || []
+                          return (
+                            <motion.div
+                              key={resource.type}
+                              initial={{ opacity: 0, x: 20 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              transition={{ delay: index * 0.1 }}
+                            >
+                              <ResourceTypeCard
+                                resource={resource}
+                                isExpanded={expandedResourceType === resource.type}
+                                onClick={() => setExpandedResourceType(expandedResourceType === resource.type ? null : resource.type)}
+                                individualResources={typeResources}
+                              />
+                            </motion.div>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <div className="text-center py-8 text-muted-foreground">
+                        No service data available
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               </div>
@@ -858,56 +1805,174 @@ export default function Phase1Dashboard() {
 
           {/* Rightsizing Tab */}
           <TabsContent value="rightsizing" className="space-y-6">
+            {/* Filters */}
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center space-x-4">
+                  <div className="flex items-center space-x-2">
+                    <Filter className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-sm font-medium">Filters:</span>
+                  </div>
+                  <select
+                    value={selectedRegion}
+                    onChange={(e) => setSelectedRegion(e.target.value)}
+                    className="px-3 py-1.5 border rounded-md text-sm"
+                  >
+                    <option value="all">All Regions</option>
+                    {realRegions.map(r => (
+                      <option key={r.id} value={r.id}>{r.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={selectedService}
+                    onChange={(e) => setSelectedService(e.target.value)}
+                    className="px-3 py-1.5 border rounded-md text-sm"
+                  >
+                    <option value="all">All Services</option>
+                    {realResourceTypes.map(r => (
+                      <option key={r.type} value={r.type}>{r.type}</option>
+                    ))}
+                  </select>
+                  {(selectedRegion !== 'all' || selectedService !== 'all') && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setSelectedRegion('all')
+                        setSelectedService('all')
+                      }}
+                    >
+                      Clear Filters
+                    </Button>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center space-x-2">
-                  <Target className="h-5 w-5 text-green-600" />
-                  <span>Rightsizing Recommendations 🎯</span>
+                <CardTitle className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    <Target className="h-5 w-5 text-green-600" />
+                    <span>Rightsizing Recommendations 🎯</span>
+                  </div>
+                  <Badge variant="outline">
+                    {filteredRecommendations.filter(r => r.type === "rightsizing" || r.type === "Rightsizing").length} recommendations
+                  </Badge>
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="space-y-4">
-                  {recommendations
-                    .filter(r => r.type === "rightsizing")
-                    .map((rec, index) => (
-                      <motion.div
-                        key={rec.id}
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: index * 0.1 }}
-                      >
-                        <RecommendationCard rec={rec} />
-                      </motion.div>
-                    ))}
-                </div>
+                {filteredRecommendations.filter(r => r.type === "rightsizing" || r.type === "Rightsizing").length > 0 ? (
+                  <div className="space-y-4">
+                    {filteredRecommendations
+                      .filter(r => r.type === "rightsizing" || r.type === "Rightsizing")
+                      .map((rec, index) => (
+                        <motion.div
+                          key={rec.id}
+                          initial={{ opacity: 0, y: 20 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: index * 0.1 }}
+                        >
+                          <RecommendationCard rec={rec} />
+                        </motion.div>
+                      ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-12 text-muted-foreground">
+                    <Target className="h-12 w-12 mx-auto mb-3 opacity-50" />
+                    <p>No rightsizing recommendations found</p>
+                    {(selectedRegion !== 'all' || selectedService !== 'all') && (
+                      <p className="text-sm mt-2">Try adjusting your filters</p>
+                    )}
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
 
           {/* Unused Resources Tab */}
           <TabsContent value="unused" className="space-y-6">
+            {/* Filters */}
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center space-x-4">
+                  <div className="flex items-center space-x-2">
+                    <Filter className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-sm font-medium">Filters:</span>
+                  </div>
+                  <select
+                    value={selectedRegion}
+                    onChange={(e) => setSelectedRegion(e.target.value)}
+                    className="px-3 py-1.5 border rounded-md text-sm"
+                  >
+                    <option value="all">All Regions</option>
+                    {realRegions.map(r => (
+                      <option key={r.id} value={r.id}>{r.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={selectedService}
+                    onChange={(e) => setSelectedService(e.target.value)}
+                    className="px-3 py-1.5 border rounded-md text-sm"
+                  >
+                    <option value="all">All Services</option>
+                    {realResourceTypes.map(r => (
+                      <option key={r.type} value={r.type}>{r.type}</option>
+                    ))}
+                  </select>
+                  {(selectedRegion !== 'all' || selectedService !== 'all') && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setSelectedRegion('all')
+                        setSelectedService('all')
+                      }}
+                    >
+                      Clear Filters
+                    </Button>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center space-x-2">
-                  <AlertTriangle className="h-5 w-5 text-orange-600" />
-                  <span>Unused Resources 🗑️</span>
+                <CardTitle className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    <AlertTriangle className="h-5 w-5 text-orange-600" />
+                    <span>Unused Resources 🗑️</span>
+                  </div>
+                  <Badge variant="outline">
+                    {filteredRecommendations.filter(r => r.type === "unused" || r.type === "Unused").length} recommendations
+                  </Badge>
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="space-y-4">
-                  {recommendations
-                    .filter(r => r.type === "unused")
-                    .map((rec, index) => (
-                      <motion.div
-                        key={rec.id}
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: index * 0.1 }}
-                      >
-                        <RecommendationCard rec={rec} />
-                      </motion.div>
-                    ))}
-                </div>
+                {filteredRecommendations.filter(r => r.type === "unused" || r.type === "Unused").length > 0 ? (
+                  <div className="space-y-4">
+                    {filteredRecommendations
+                      .filter(r => r.type === "unused" || r.type === "Unused")
+                      .map((rec, index) => (
+                        <motion.div
+                          key={rec.id}
+                          initial={{ opacity: 0, y: 20 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: index * 0.1 }}
+                        >
+                          <RecommendationCard rec={rec} />
+                        </motion.div>
+                      ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-12 text-muted-foreground">
+                    <AlertTriangle className="h-12 w-12 mx-auto mb-3 opacity-50" />
+                    <p>No unused resources found</p>
+                    {(selectedRegion !== 'all' || selectedService !== 'all') && (
+                      <p className="text-sm mt-2">Try adjusting your filters</p>
+                    )}
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -940,20 +2005,42 @@ export default function Phase1Dashboard() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle>Cost Breakdown by Service 🥧</CardTitle>
+                  <CardTitle className="flex items-center space-x-2">
+                    <PieChart className="h-5 w-5 text-purple-600" />
+                    <span>Cost Breakdown by Service</span>
+                  </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-3">
-                    {resourceTypes.map((service, index) => (
-                      <div key={service.type} className="flex items-center justify-between">
-                        <div className="flex items-center space-x-2">
-                          <div className={cn("w-3 h-3 rounded-full bg-gradient-to-r", service.color)} />
-                          <span className="text-sm">{service.type}</span>
-                        </div>
-                        <span className="font-semibold">${service.cost.toLocaleString()}</span>
+                  {costChartData.length > 0 ? (
+                    <>
+                      <CostDonutChart data={costChartData} />
+                      <div className="mt-4 space-y-2">
+                        {costChartData.map((service, index) => (
+                          <div
+                            key={service.name}
+                            className="flex items-center justify-between text-sm p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer"
+                            style={{ borderLeft: `3px solid ${service.color}` }}
+                          >
+                            <div className="flex items-center space-x-2">
+                              <div
+                                className="w-4 h-4 rounded-full ring-2 ring-white dark:ring-gray-900 shadow-sm"
+                                style={{ backgroundColor: service.color }}
+                              />
+                              <span className="font-medium">{service.name}</span>
+                            </div>
+                            <span className="font-bold text-green-600 dark:text-green-400">
+                              ${service.value.toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
+                    </>
+                  ) : (
+                    <div className="text-center py-8 text-muted-foreground">
+                      <PieChart className="h-12 w-12 mx-auto mb-3 opacity-50" />
+                      <p>No cost data available</p>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </div>
