@@ -1,4 +1,18 @@
 {
+  "/clouds/azure/page": "app/clouds/azure/page.js",
+  "/finops/phase1/page": "app/finops/phase1/page.js",
+  "/settings/credentials/page": "app/settings/credentials/page.js",
+  "/clouds/gcp/page": "app/clouds/gcp/page.js",
+  "/api/auth/me/route": "app/api/auth/me/route.js",
+  "/clouds/aws/page": "app/clouds/aws/page.js",
+  "/api/gcp/resources/route": "app/api/gcp/resources/route.js",
+  "/api/gcp/recommendations/route": "app/api/gcp/recommendations/route.js",
+  "/api/gcp/costs/route": "app/api/gcp/costs/route.js",
   "/api/collect-data/route": "app/api/collect-data/route.js",
-  "/page": "app/page.js"
+  "/api/aws/costs/route": "app/api/aws/costs/route.js",
+  "/api/aws/resources/route": "app/api/aws/resources/route.js",
+  "/api/aws/recommendations/route": "app/api/aws/recommendations/route.js",
+  "/api/azure/costs/route": "app/api/azure/costs/route.js",
+  "/api/azure/recommendations/route": "app/api/azure/recommendations/route.js",
+  "/api/credentials/route": "app/api/credentials/route.js"
 }

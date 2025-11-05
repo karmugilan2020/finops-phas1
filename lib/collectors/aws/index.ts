@@ -134,7 +134,7 @@ function calculateResourceCost(
 }
 
 // Background function to collect AWS data - Updated to scan all regions including Mumbai
-async function collectAWSData(
+export async function collectAWSData(
   credentialId: string,
   tenantId: string,
   credentials: any,

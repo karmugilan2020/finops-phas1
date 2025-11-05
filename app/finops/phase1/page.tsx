@@ -1215,12 +1215,12 @@ export default function Phase1Dashboard() {
                   Connect your cloud accounts (AWS, Azure, or GCP) to start collecting resources, costs, and optimization recommendations.
                 </p>
                 <Button
-                  onClick={() => router.push('/settings/credentials')}
+                  onClick={() => router.push('/settings/credentials?returnTo=/finops/phase1')}
                   className="bg-gradient-to-r from-pink-500 to-purple-600 mt-4"
                   size="lg"
                 >
                   <Settings className="h-5 w-5 mr-2" />
-                  Configure Cloud Credentials
+                  Add Cloud Credentials
                 </Button>
               </div>
             </CardContent>
@@ -1301,7 +1301,7 @@ export default function Phase1Dashboard() {
             </Button>
             <Button
               className="bg-gradient-to-r from-pink-500 to-purple-600"
-              onClick={() => router.push('/settings/credentials')}
+              onClick={() => router.push('/settings/credentials?returnTo=/finops/phase1')}
             >
               <Settings className="h-4 w-4 mr-2" />
               Configure

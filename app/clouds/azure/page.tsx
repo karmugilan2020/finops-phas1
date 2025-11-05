@@ -448,6 +448,7 @@ export default function AzureCloudPage() {
   const [selectedTimezone, setSelectedTimezone] = useState("all")
   const [selectedService, setSelectedService] = useState("all")
   const [loading, setLoading] = useState(true)
+  const [syncing, setSyncing] = useState(false)
 
   // Real data from API
   const [costByService, setCostByService] = useState<any>(null)
@@ -473,62 +474,131 @@ export default function AzureCloudPage() {
   }, [])
 
   // Fetch all data
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true)
-        const [servicesRes, regionsRes, recsRes, trendsRes, forecastRes] = await Promise.all([
-          fetch('/api/azure/cost-by-service?days=30'),
-          fetch('/api/azure/cost-by-region?days=30'),
-          fetch('/api/azure/recommendations'),
-          fetch('/api/azure/trends?days=30'),
-          fetch('/api/azure/forecast?days=30')
-        ])
+  const fetchData = async () => {
+    try {
+      setLoading(true)
+      const [servicesRes, regionsRes, recsRes, trendsRes, forecastRes] = await Promise.all([
+        fetch('/api/azure/costs?view=current_month'),
+        fetch('/api/azure/costs?view=current_month'),
+        fetch('/api/azure/recommendations'),
+        fetch('/api/azure/costs?view=last_30_days'),
+        fetch('/api/azure/costs?view=current_month')
+      ])
 
-        if (servicesRes.ok) setCostByService(await servicesRes.json())
-        if (regionsRes.ok) setCostByRegion(await regionsRes.json())
-        if (recsRes.ok) setRecommendations(await recsRes.json())
-        if (trendsRes.ok) setTrends(await trendsRes.json())
-        if (forecastRes.ok) setForecast(await forecastRes.json())
-      } catch (error) {
-        console.error('Failed to fetch Azure data:', error)
-      } finally {
-        setLoading(false)
-      }
+      if (servicesRes.ok) setCostByService(await servicesRes.json())
+      if (regionsRes.ok) setCostByRegion(await regionsRes.json())
+      if (recsRes.ok) setRecommendations(await recsRes.json())
+      if (trendsRes.ok) setTrends(await trendsRes.json())
+      if (forecastRes.ok) setForecast(await forecastRes.json())
+    } catch (error) {
+      console.error('Failed to fetch Azure data:', error)
+    } finally {
+      setLoading(false)
     }
+  }
+
+  useEffect(() => {
     fetchData()
   }, [])
 
-  // Use real data for services or fallback to dummy
-  const displayServices = costByService?.services?.map((s: any) => ({
-    name: s.service,
-    count: 0, // Not available from API
-    cost: s.cost,
-    utilization: 0, // Not available from API
-    color: azureServices.find(as => as.name.includes(s.service))?.color || "#0078D4",
-    icon: Server
-  })) || azureServices
+  // Sync function to trigger data collection
+  const handleSync = async () => {
+    try {
+      setSyncing(true)
 
-  // Use real data for regions or fallback to dummy
-  const displayRegions = costByRegion?.regions?.map((r: any) => ({
-    id: r.region.toLowerCase().replace(/\s+/g, '-'),
-    name: r.region,
-    timezone: "UTC+0",
-    resources: 0, // Not available from API
-    cost: r.cost,
-    location: r.region
-  })) || azureRegions
+      // Get all Azure credentials
+      const credsRes = await fetch('/api/credentials')
+      if (!credsRes.ok) {
+        throw new Error('Failed to fetch credentials')
+      }
 
-  // Use real recommendations or fallback to dummy
-  const displayRecommendations = recommendations?.recommendations || azureRecommendations
+      const credsData = await credsRes.json()
+      const azureCredentials = credsData.credentials?.filter((c: any) => c.provider === 'azure') || []
 
-  // Use real trends or fallback to dummy
-  const displayTrends = trends?.trend?.map((t: any) => ({
-    date: t.date,
-    cost: t.cost,
-    forecast: t.cost * 1.05, // Rough estimate
-    optimized: t.cost * 0.85  // Rough estimate
-  })) || azureCostTrends
+      if (azureCredentials.length === 0) {
+        alert('No Azure credentials found. Please add Azure credentials first.')
+        return
+      }
+
+      // Trigger data collection for each Azure credential
+      const collectionPromises = azureCredentials.map((cred: any) =>
+        fetch('/api/collect-data', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credentialId: cred.id })
+        })
+      )
+
+      await Promise.all(collectionPromises)
+
+      // Wait a bit for collection to start
+      await new Promise(resolve => setTimeout(resolve, 2000))
+
+      // Refresh the data
+      await fetchData()
+
+      alert('Data collection started! The dashboard will refresh automatically.')
+    } catch (error) {
+      console.error('Sync failed:', error)
+      alert('Failed to sync data. Please try again.')
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  // Map service names to icons
+  const serviceIconMap: Record<string, any> = {
+    "Virtual Machines": Server,
+    "Storage Accounts": HardDrive,
+    "SQL Database": Database,
+    "App Service": Globe,
+    "Functions": Zap,
+    "Virtual Network": Network,
+    "Container Instances": Container,
+    "Cognitive Services": Brain,
+    // Add more Azure service mappings
+    "compute": Server,
+    "storage": HardDrive,
+    "sql": Database,
+    "network": Network,
+  }
+
+  // Use real data for services or show empty if no data
+  const displayServices = costByService?.costByService?.length > 0
+    ? costByService.costByService.map((s: any) => ({
+        name: s.service,
+        count: 0, // Not available from API
+        cost: s.costUSD || s.cost,
+        utilization: 0, // Not available from API
+        color: azureServices.find(as => as.name.toLowerCase().includes(s.service.toLowerCase()))?.color || "#0078D4",
+        icon: serviceIconMap[s.service] || Server
+      }))
+    : []
+
+  // Use real data for regions or show empty if no data
+  const displayRegions = costByRegion?.costByLocation?.length > 0
+    ? costByRegion.costByLocation.map((r: any) => ({
+        id: r.location.toLowerCase().replace(/\s+/g, '-'),
+        name: r.location,
+        timezone: "UTC+0",
+        resources: 0, // Not available from API
+        cost: r.costUSD || r.cost,
+        location: r.location
+      }))
+    : []
+
+  // Use real recommendations or show empty if no data
+  const displayRecommendations = recommendations?.recommendations || []
+
+  // Use real trends or show empty if no data
+  const displayTrends = trends?.dailyTrends?.length > 0
+    ? trends.dailyTrends.map((t: any) => ({
+        date: t.date,
+        cost: t.costUSD || t.cost,
+        forecast: (t.costUSD || t.cost) * 1.05, // Rough estimate
+        optimized: (t.costUSD || t.cost) * 0.85  // Rough estimate
+      }))
+    : []
 
   // Filter data based on selections
   const filteredRegions = useMemo(() => {
@@ -539,11 +609,14 @@ export default function AzureCloudPage() {
     return regions
   }, [selectedTimezone, displayRegions])
 
-  // Calculate real metrics from API data or fallback to dummy data
-  const totalCost = costByService?.totalCost || filteredRegions.reduce((sum, region) => sum + region.cost, 0)
+  // Calculate real metrics from API data or show 0 if no data
+  const totalCost = costByService?.summary?.totalCost || 0
   const totalResources = filteredRegions.reduce((sum, region) => sum + region.resources, 0)
-  const totalSavings = recommendations?.summary?.totalSavings || azureRecommendations.reduce((sum, rec) => sum + rec.savings, 0)
+  const totalSavings = recommendations?.summary?.totalSavings || 0
   const avgSecurityScore = Math.round(azureSecurityData.reduce((sum, item) => sum + item.score, 0) / azureSecurityData.length)
+
+  // Check if we have any real data
+  const hasRealData = displayServices.length > 0 || displayRegions.length > 0
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-background to-blue-50 p-6">
@@ -580,9 +653,14 @@ export default function AzureCloudPage() {
           </div>
 
           <div className="flex items-center space-x-3">
-            <Button variant="outline" size="sm">
-              <RefreshCw className="h-4 w-4 mr-2" />
-              Sync
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleSync}
+              disabled={syncing}
+            >
+              <RefreshCw className={cn("h-4 w-4 mr-2", syncing && "animate-spin")} />
+              {syncing ? 'Syncing...' : 'Sync'}
             </Button>
             <Button variant="outline" size="sm">
               <Download className="h-4 w-4 mr-2" />
@@ -590,7 +668,7 @@ export default function AzureCloudPage() {
             </Button>
             <Button
               className="bg-gradient-to-r from-blue-500 to-blue-600"
-              onClick={() => router.push('/settings/credentials')}
+              onClick={() => router.push('/settings/credentials?returnTo=/clouds/azure')}
             >
               <Settings className="h-4 w-4 mr-2" />
               Configure
@@ -598,60 +676,94 @@ export default function AzureCloudPage() {
           </div>
         </motion.div>
 
+        {/* No Data Message */}
+        {!loading && !hasRealData && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.1 }}
+          >
+            <Card className="bg-gradient-to-br from-yellow-50 to-orange-50 border-yellow-200">
+              <CardContent className="p-8 text-center">
+                <AlertTriangle className="h-12 w-12 text-yellow-600 mx-auto mb-4" />
+                <h3 className="text-lg font-semibold text-yellow-900 mb-2">
+                  No Azure Data Available
+                </h3>
+                <p className="text-sm text-yellow-800 mb-4">
+                  No cost or resource data has been collected yet. Please configure your Azure credentials and wait for data collection to complete.
+                </p>
+                <Button
+                  onClick={() => router.push('/settings/credentials?returnTo=/clouds/azure')}
+                  className="bg-blue-600 hover:bg-blue-700"
+                >
+                  <Settings className="h-4 w-4 mr-2" />
+                  Configure Azure Credentials
+                </Button>
+              </CardContent>
+            </Card>
+          </motion.div>
+        )}
+
         {/* Filters */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-        >
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex flex-wrap items-center gap-4">
-                <div className="flex items-center space-x-2">
-                  <Filter className="h-4 w-4 text-muted-foreground" />
-                  <span className="text-sm font-medium">Filters:</span>
+        {hasRealData && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.1 }}
+          >
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="flex items-center space-x-2">
+                    <Filter className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-sm font-medium">Filters:</span>
+                  </div>
+
+                  <RegionFilter
+                    regions={displayRegions.length > 0 ? displayRegions : azureRegions}
+                    selectedRegion={selectedRegion}
+                    onRegionChange={setSelectedRegion}
+                  />
+
+                  <Select value={selectedService} onValueChange={setSelectedService}>
+                    <SelectTrigger className="w-48">
+                      <SelectValue placeholder="Select Service" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Services</SelectItem>
+                      {displayServices.map(service => {
+                        const ServiceIcon = service.icon
+                        return (
+                          <SelectItem key={service.name} value={service.name}>
+                            <div className="flex items-center space-x-2">
+                              <ServiceIcon className="h-3 w-3" />
+                              <span>{service.name}</span>
+                            </div>
+                          </SelectItem>
+                        )
+                      })}
+                    </SelectContent>
+                  </Select>
+
+                  <div className="flex items-center space-x-2 ml-auto">
+                    <span className="text-sm text-muted-foreground">
+                      {totalResources} resources • ${typeof totalCost === 'number' ? totalCost.toLocaleString() : '0'} monthly
+                    </span>
+                  </div>
                 </div>
-
-                <RegionFilter
-                  regions={azureRegions}
-                  selectedRegion={selectedRegion}
-                  onRegionChange={setSelectedRegion}
-                />
-
-                <Select value={selectedService} onValueChange={setSelectedService}>
-                  <SelectTrigger className="w-48">
-                    <SelectValue placeholder="Select Service" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Services</SelectItem>
-                    {displayServices.map(service => (
-                      <SelectItem key={service.name} value={service.name}>
-                        <div className="flex items-center space-x-2">
-                          <service.icon className="h-3 w-3" />
-                          <span>{service.name}</span>
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-
-                <div className="flex items-center space-x-2 ml-auto">
-                  <span className="text-sm text-muted-foreground">
-                    {totalResources} resources • ${totalCost.toLocaleString()} monthly
-                  </span>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </motion.div>
+              </CardContent>
+            </Card>
+          </motion.div>
+        )}
 
         {/* Key Metrics */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          className="grid grid-cols-1 md:grid-cols-4 gap-4"
-        >
+        {hasRealData && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.2 }}
+            className="grid grid-cols-1 md:grid-cols-4 gap-4"
+          >
           <Card className="bg-gradient-to-br from-blue-50 to-blue-100 border-blue-200">
             <CardContent className="p-4">
               <div className="flex items-center justify-between">
@@ -708,10 +820,12 @@ export default function AzureCloudPage() {
               </div>
             </CardContent>
           </Card>
-        </motion.div>
+          </motion.div>
+        )}
 
         {/* Main Content Tabs */}
-        <Tabs defaultValue="overview" className="space-y-6">
+        {hasRealData && (
+          <Tabs defaultValue="overview" className="space-y-6">
           <TabsList className="grid w-full grid-cols-6">
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="resources">Resources</TabsTrigger>
@@ -989,7 +1103,8 @@ export default function AzureCloudPage() {
               </CardContent>
             </Card>
           </TabsContent>
-        </Tabs>
+          </Tabs>
+        )}
 
         {/* Footer */}
         <div className="text-center py-6">

@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     const offset = parseInt(searchParams.get('offset') || '0', 10);
 
     // Generate cache key
-    const cacheKey = `azure:resources:${resourceType || 'all'}:${state || 'all'}:${location || 'all'}:${limit}:${offset}`;
+    const cacheKey = `gcp:resources:${resourceType || 'all'}:${state || 'all'}:${location || 'all'}:${limit}:${offset}`;
 
     // Check cache first
     const cached = await CacheService.get(tenantId, cacheKey);
@@ -31,14 +31,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(cached);
     }
 
-    // Build query filters for Azure provider
+    // Build query filters for GCP provider
     const whereClause: any = {
       tenantId,
-      provider: 'azure'
+      provider: 'gcp'
     };
     if (resourceType) whereClause.resourceType = resourceType;
     if (state) whereClause.state = state;
-    if (location) whereClause.region = location; // Azure uses 'region' field for location
+    if (location) whereClause.region = location; // GCP uses 'region' field for location
 
     // First, get the total count for summary statistics
     const totalCount = await db.cloudResource.count({ where: whereClause });
@@ -133,9 +133,9 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(result);
   } catch (error: any) {
-    console.error('Failed to fetch Azure resources:', error);
+    console.error('Failed to fetch GCP resources:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch Azure resources', details: error.message },
+      { error: 'Failed to fetch GCP resources', details: error.message },
       { status: 500 }
     );
   }

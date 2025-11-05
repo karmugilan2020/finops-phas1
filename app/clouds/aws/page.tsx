@@ -563,6 +563,7 @@ export default function AWSCloudPage() {
 
   // Data state
   const [loading, setLoading] = useState(true)
+  const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [resourcesData, setResourcesData] = useState<any>(null)
   const [costsData, setCostsData] = useState<any>(null)
@@ -606,64 +607,109 @@ export default function AWSCloudPage() {
   }, [])
 
   // Fetch real data from APIs with filters
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true)
-        setError(null)
+  const fetchData = async () => {
+    try {
+      setLoading(true)
+      setError(null)
 
-        // Build query parameters for filtering
-        const params = new URLSearchParams({ provider: 'aws' })
-        if (selectedRegion && selectedRegion !== 'all') {
-          params.append('region', selectedRegion)
-        }
-        if (selectedService && selectedService !== 'all') {
-          // Convert display name to resource type for API
-          params.append('resourceType', mapServiceNameToResourceType(selectedService))
-        }
-
-        const [resourcesRes, costsRes, recommendationsRes, servicesRes, regionsRes, trendsRes, forecastRes] = await Promise.all([
-          fetch(`/api/aws/resources?${params.toString()}`),
-          fetch('/api/aws/costs'),
-          fetch('/api/aws/recommendations'),
-          fetch('/api/aws/cost-by-service?days=30'),
-          fetch('/api/aws/cost-by-region?days=30'),
-          fetch('/api/aws/trends?days=30'),
-          fetch('/api/aws/forecast?days=30')
-        ])
-
-        if (!resourcesRes.ok || !costsRes.ok || !recommendationsRes.ok) {
-          throw new Error('Failed to fetch data')
-        }
-
-        const [resources, costs, recommendations] = await Promise.all([
-          resourcesRes.json(),
-          costsRes.json(),
-          recommendationsRes.json()
-        ])
-
-        // Fetch additional analytics data
-        if (servicesRes.ok) setCostByService(await servicesRes.json())
-        if (regionsRes.ok) setCostByRegion(await regionsRes.json())
-        if (trendsRes.ok) setTrends(await trendsRes.json())
-        if (forecastRes.ok) setForecast(await forecastRes.json())
-
-        console.log('Resources API Response:', resources)
-        console.log('Individual Resources:', resources?.resources?.slice(0, 5))
-
-        setResourcesData(resources)
-        setCostsData(costs)
-        setRecommendationsData(recommendations)
-      } catch (err: any) {
-        console.error('Error fetching AWS data:', err)
-        setError(err.message || 'Failed to load data')
-      } finally {
-        setLoading(false)
+      // Build query parameters for filtering
+      const params = new URLSearchParams({ provider: 'aws' })
+      if (selectedRegion && selectedRegion !== 'all') {
+        params.append('region', selectedRegion)
       }
-    }
+      if (selectedService && selectedService !== 'all') {
+        // Convert display name to resource type for API
+        params.append('resourceType', mapServiceNameToResourceType(selectedService))
+      }
 
+      const [resourcesRes, costsRes, recommendationsRes, servicesRes, regionsRes, trendsRes, forecastRes] = await Promise.all([
+        fetch(`/api/aws/resources?${params.toString()}`),
+        fetch('/api/aws/costs'),
+        fetch('/api/aws/recommendations'),
+        fetch('/api/aws/cost-by-service?days=30'),
+        fetch('/api/aws/cost-by-region?days=30'),
+        fetch('/api/aws/trends?days=30'),
+        fetch('/api/aws/forecast?days=30')
+      ])
+
+      if (!resourcesRes.ok || !costsRes.ok || !recommendationsRes.ok) {
+        throw new Error('Failed to fetch data')
+      }
+
+      const [resources, costs, recommendations] = await Promise.all([
+        resourcesRes.json(),
+        costsRes.json(),
+        recommendationsRes.json()
+      ])
+
+      // Fetch additional analytics data
+      if (servicesRes.ok) setCostByService(await servicesRes.json())
+      if (regionsRes.ok) setCostByRegion(await regionsRes.json())
+      if (trendsRes.ok) setTrends(await trendsRes.json())
+      if (forecastRes.ok) setForecast(await forecastRes.json())
+
+      console.log('Resources API Response:', resources)
+      console.log('Individual Resources:', resources?.resources?.slice(0, 5))
+
+      setResourcesData(resources)
+      setCostsData(costs)
+      setRecommendationsData(recommendations)
+    } catch (err: any) {
+      console.error('Error fetching AWS data:', err)
+      setError(err.message || 'Failed to load data')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
     fetchData()
   }, [selectedRegion, selectedService])
+
+  // Sync function to trigger data collection
+  const handleSync = async () => {
+    try {
+      setSyncing(true)
+
+      // Get all AWS credentials
+      const credsRes = await fetch('/api/credentials')
+      if (!credsRes.ok) {
+        throw new Error('Failed to fetch credentials')
+      }
+
+      const credsData = await credsRes.json()
+      const awsCredentials = credsData.credentials?.filter((c: any) => c.provider === 'aws') || []
+
+      if (awsCredentials.length === 0) {
+        alert('No AWS credentials found. Please add AWS credentials first.')
+        return
+      }
+
+      // Trigger data collection for each AWS credential
+      const collectionPromises = awsCredentials.map((cred: any) =>
+        fetch('/api/collect-data', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credentialId: cred.id })
+        })
+      )
+
+      await Promise.all(collectionPromises)
+
+      // Wait a bit for collection to start
+      await new Promise(resolve => setTimeout(resolve, 2000))
+
+      // Refresh the data
+      await fetchData()
+
+      alert('Data collection started! The dashboard will refresh automatically.')
+    } catch (error) {
+      console.error('Sync failed:', error)
+      alert('Failed to sync data. Please try again.')
+    } finally {
+      setSyncing(false)
+    }
+  }
 
   // Calculate real data from API responses
   const totalCost = useMemo(() => {
@@ -868,7 +914,7 @@ export default function AWSCloudPage() {
                   Connect your AWS account to start collecting resources, costs, and optimization recommendations.
                 </p>
                 <Button
-                  onClick={() => router.push('/settings')}
+                  onClick={() => router.push('/settings/credentials?returnTo=/clouds/aws')}
                   className="bg-gradient-to-r from-orange-500 to-orange-600 mt-4"
                   size="lg"
                 >
@@ -921,32 +967,11 @@ export default function AWSCloudPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={async () => {
-                setLoading(true)
-                try {
-                  const [resourcesRes, costsRes, recommendationsRes] = await Promise.all([
-                    fetch('/api/aws/resources?provider=aws'),
-                    fetch('/api/aws/costs'),
-                    fetch('/api/aws/recommendations')
-                  ])
-                  if (resourcesRes.ok && costsRes.ok && recommendationsRes.ok) {
-                    const [resources, costs, recommendations] = await Promise.all([
-                      resourcesRes.json(),
-                      costsRes.json(),
-                      recommendationsRes.json()
-                    ])
-                    setResourcesData(resources)
-                    setCostsData(costs)
-                    setRecommendationsData(recommendations)
-                    setAllRegionsData(resources)
-                  }
-                } finally {
-                  setLoading(false)
-                }
-              }}
+              onClick={handleSync}
+              disabled={syncing}
             >
-              <RefreshCw className="h-4 w-4 mr-2" />
-              Refresh
+              <RefreshCw className={cn("h-4 w-4 mr-2", syncing && "animate-spin")} />
+              {syncing ? 'Syncing...' : 'Sync'}
             </Button>
             <Button
               variant="outline"
@@ -981,7 +1006,7 @@ export default function AWSCloudPage() {
             </Button>
             <Button
               className="bg-gradient-to-r from-orange-500 to-orange-600"
-              onClick={() => router.push('/settings')}
+              onClick={() => router.push('/settings/credentials?returnTo=/clouds/aws')}
             >
               <Settings className="h-4 w-4 mr-2" />
               Configure

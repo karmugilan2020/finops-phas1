@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { UserHeader } from '@/components/UserHeader';
 import { Button } from '@/components/ui/button';
 
@@ -18,6 +18,8 @@ interface CloudCredential {
 
 export default function CloudCredentialsPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const returnTo = searchParams.get('returnTo') || '/finops/phase1';
   const [credentials, setCredentials] = useState<CloudCredential[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -274,6 +276,20 @@ export default function CloudCredentialsPage() {
           </div>
         )}
 
+        {/* Back to Previous Page Button */}
+        <div className="mt-6 flex justify-center">
+          <Button
+            onClick={() => router.push(returnTo)}
+            variant="outline"
+            className="bg-white dark:bg-gray-800"
+          >
+            <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+            </svg>
+            Back to Dashboard
+          </Button>
+        </div>
+
         {/* Add Modal */}
         {showAddModal && (
           <AddCredentialModal
@@ -281,6 +297,12 @@ export default function CloudCredentialsPage() {
             onSuccess={() => {
               setShowAddModal(false);
               loadCredentials();
+              // Optionally redirect back after adding credential
+              setTimeout(() => {
+                if (returnTo !== '/finops/phase1') {
+                  router.push(returnTo);
+                }
+              }, 1500);
             }}
           />
         )}
@@ -345,10 +367,22 @@ function AddCredentialModal({ onClose, onSuccess }: { onClose: () => void; onSuc
         services = ['compute', 'storage', 'sql', 'network'];
       } else if (provider === 'gcp') {
         name = gcpFormData.name;
-        credentials = {
-          projectId: gcpFormData.projectId,
-          serviceAccountKey: gcpFormData.serviceAccountKey,
-        };
+
+        // Parse service account JSON
+        try {
+          const serviceAccount = JSON.parse(gcpFormData.serviceAccountKey);
+          credentials = {
+            projectId: gcpFormData.projectId,
+            clientEmail: serviceAccount.client_email,
+            privateKey: serviceAccount.private_key,
+            billingAccountId: serviceAccount.billing_account_id,
+          };
+        } catch (error) {
+          setError('Invalid service account JSON. Please paste the complete service account key file.');
+          setLoading(false);
+          return;
+        }
+
         regions = ['us-central1'];
         services = ['compute', 'storage', 'bigquery'];
       }
